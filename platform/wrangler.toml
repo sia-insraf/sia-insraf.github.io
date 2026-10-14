@@ -1,0 +1,28 @@
+name = "sultan-platform"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# development: يطبع رمز الدخول في السجل بدل الواتساب، ويسمح بكوكي Secure على http://localhost
+APP_ENV = "development"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/files/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sultan-db"
+database_id = "00000000-0000-0000-0000-000000000000" # ضع المعرّف الحقيقي بعد: wrangler d1 create sultan-db
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "sultan-files"
+
+# للإنتاج:
+#   wrangler secret put SIGNING_SECRET
+#   وغيّر APP_ENV إلى "production" (أو استخدم [env.production])
