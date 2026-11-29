@@ -26,6 +26,25 @@
 
   // الأرقام تُعرض عربية (٢٥)، لكن رموز الصفوف تبقى كما هي لأنها اصطلاح إنجليزي:
   // G5A تبقى G5A لا G٥A. القاعدة: رقم ملاصق لحرف لاتيني لا يُحوَّل.
+  // أيقونة مرسومة بخط واحد: الإيموجي يطلع كرتونًا ملوّنًا على تلفزيون ٦٥ بوصة،
+  // ولا يرث لون النص ولا وزنه، فيبدو ملصقًا لا جزءًا من التصميم
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICONS = {
+    parent: 'M8 10.5a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2Zm8 0a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2'
+      + 'M3.2 18.7c0-2.3 2.1-3.7 4.8-3.7s4.8 1.4 4.8 3.7M13.4 15.4c.8-.3 1.7-.4 2.6-.4 2.7 0 4.8 1.4 4.8 3.7',
+    sound: 'M4 9.5h3.2L12 5.6v12.8L7.2 14.5H4zM16 9.2a4 4 0 0 1 0 5.6M18.8 6.4a8 8 0 0 1 0 11.2',
+  };
+  function icon(name, cls) {
+    const s = document.createElementNS(SVG_NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('class', 'ico' + (cls ? ' ' + cls : ''));
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', ICONS[name]);
+    s.append(p);
+    return s;
+  }
+
   const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
   const arNum = (s) => String(s == null ? '' : s)
     .replace(/[A-Za-z]*\d+[A-Za-z]*/g, (m) => (/[A-Za-z]/.test(m) ? m : m.replace(/\d/g, (d) => AR_DIGITS[+d])));
@@ -1588,7 +1607,8 @@
     // المتصفحات لا تسمح بالصوت ولا بملء الشاشة قبل تفاعل من المستخدم. كان ذلك
     // معلّقًا بزر واحد لا أحد يضغطه على تلفزيون الموقف، فيبقى بلا صوت طوال اليوم.
     // الآن أي ضغطة — حتى سهم في ريموت التلفزيون — تكفي، والزر يبقى دليلًا بصريًا.
-    const startBtn = el('button', { class: 'start', type: 'button' }, '🔊 اضغط لتشغيل الصوت وملء الشاشة');
+    const startBtn = el('button', { class: 'start', type: 'button', title: 'يفعّل الصوت وملء الشاشة' },
+      icon('sound'), 'شغّل الصوت');
     let unlocked = false;
     async function unlockScreen() {
       if (unlocked) return;
@@ -1621,7 +1641,7 @@
     const pinned = () => { const t = homeTarget(); return !!t && t.v === 'screen' && t.code === code; };
     const updPin = () => {
       const on = pinned();
-      pinBtn.textContent = on ? '📌 شاشة هذا الجهاز' : '📌 ثبّتها على هذا الجهاز';
+      pinBtn.textContent = on ? 'شاشة هذا الجهاز' : 'ثبّتها هنا';
       pinBtn.classList.toggle('on', on);
       pinBtn.title = on
         ? 'هذا الجهاز يفتح هذه الشاشة مباشرة — اضغط للإلغاء'
@@ -1641,6 +1661,18 @@
     };
     document.addEventListener('keydown', onKey);
 
+    // التلفزيون المعلّق يعرض محتواه وحده: أزرار التشغيل تنسحب بعد خمس ثوانٍ
+    // من السكون وترجع بأول حركة، فلا تبقى معروضة على الحائط طول اليوم
+    let idleTimer = null;
+    const wake = () => {
+      document.body.classList.remove('scr-idle');
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => document.body.classList.add('scr-idle'), 5000);
+    };
+    document.addEventListener('pointermove', wake, { passive: true });
+    document.addEventListener('keydown', wake);
+    wake();
+
     const pad = scrollPad();
     // شريط إنذار: بدونه يبدو التلفزيون المنقطع مطابقًا للحي — الساعة تمشي والقائمة ثابتة
     const alert = el('div', { class: 'scr-alert', hidden: true });
@@ -1650,12 +1682,12 @@
     // ثلاثة أقسام لا صفٌّ واحد: الشعار في العمود الأوسط فلا يزاحمه زر التراجع
     app.append(
       el('header', { class: 'scr-head' },
-        el('div', { class: 'scr-side' }, backBtn, pinBtn, el('div', { class: 'scr-title' }, title, sub)),
+        el('div', { class: 'scr-side' }, backBtn, pinBtn, startBtn, el('div', { class: 'scr-title' }, title, sub)),
         el('a', { class: 'scr-home', href: link('home'), title: 'تغيير الرمز' },
           el('img', { class: 'scr-logo', src: 'assets/icon-192.png', alt: 'الرئيسية' })),
         el('div', { class: 'scr-side end' },
           stats, el('div', { class: 'scr-time' }, clock, dateEl), statusPill())),
-      alert, body, notFound, startBtn, pad);
+      alert, body, notFound, pad);
 
     const cards = new Map();
     let first = true;
@@ -1737,8 +1769,12 @@
         card.querySelector('.card-name').textContent = arNum(s.n);
         // نصغّر الخط للأسماء ذات الكلمات الطويلة بدل كسرها بنص الكلمة
         card.style.setProperty('--fit', String(fitName(s.n)));
-        // 👪 = طلب ولي الأمر لا نداء المواقف
-        card.querySelector('.badge').textContent = arNum((s.r ? '👪 ' : '') + (multiB ? `${s.c} · ${bldName(s.b)}` : s.c));
+        // أيقونة ولي الأمر: طلبٌ من البيت لا نداء من المواقف
+        const badge = card.querySelector('.badge');
+        badge.replaceChildren(
+          s.r ? icon('parent') : '',
+          arNum(multiB ? `${s.c} · ${bldName(s.b)}` : s.c));
+        badge.classList.toggle('req', !!s.r);
         card.querySelector('.ago').textContent = waited(s.t);
         card.style.order = String(i);
         card.classList.toggle('latest', i === 0 && now() - s.t < 90000);
@@ -1746,14 +1782,37 @@
       });
       for (const [id, card] of cards) if (!seen.has(id)) { card.remove(); cards.delete(id); }
       const n = called.length;
+      // عرض العمودين يتبع العدد لا نسبة ثابتة: بطاقتان في ثلث الشاشة تتركان
+      // فراغًا بنفسجيًا بينما تزدحم القائمة، وعشرون منتظرًا يحتاجون المساحة كلها
+      const split = n === 0 ? 0.5 : n <= 2 ? 0.85 : n <= 4 ? 1.15 : n <= 8 ? 1.5 : 2;
+      body.style.setProperty('--split', split + 'fr');
       // الأعمدة تتبع العدد، لكن الأسماء الطويلة (عبدالمحسن، عبدالوهاب) تحتاج
       // عمودًا أعرض وإلا انكسرت بنص الكلمة — والبقية يعرضها التدوير
       const maxWord = called.reduce((m, s) => Math.max(m, longestWord(s.n)), 0);
-      let cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
-      if (maxWord >= 8) cols = Math.min(cols, 3);
+      const narrow = split <= 1.15;
+      let cols = narrow
+        ? (n <= 2 ? 1 : n <= 6 ? 2 : 3)
+        : (n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4);
+      if (maxWord >= 8) cols = Math.min(cols, narrow ? 2 : 3);
       cardsWrap.style.setProperty('--cols', cols);
+      // صفٌّ أو صفّان من البطاقات يتمدّدان لملء العمود: المنتظر هو الخبر،
+      // فيستحق المساحة، وبقاؤها فارغة تحته كان يُقرأ نقصًا في التصميم
+      cardsWrap.style.alignContent = n && Math.ceil(n / cols) <= 2 ? 'stretch' : 'start';
       cardsWrap.hidden = n === 0;
       calledEmpty.hidden = n > 0;
+      // سقف لحجم الاسم مقيس من عرض العمود الفعلي: قاعدة vw وحدها كانت تفيض
+      // متى ضاق العمود، لأنها تقيس الشاشة لا المساحة المتاحة للبطاقة
+      if (n) {
+        const w = cardsWrap.clientWidth;
+        const h = cardsWrap.clientHeight;
+        const rows = Math.ceil(n / cols);
+        // سقفان: عرض العمود وارتفاع صفّ البطاقات. بالعرض وحده كان الاسم يفيض
+        // من أعلى البطاقة وأسفلها متى قلّ عدد المنتظرين فاتّسع عمودهم
+        if (w && h) {
+          cardsWrap.style.setProperty('--namecap',
+            Math.round(Math.min((w / cols) * 0.155, (h / rows) * 0.26)) + 'px');
+        }
+      }
 
       // كل الطلبة مجمّعين حسب الصف
       const groups = new Map();
@@ -1837,6 +1896,9 @@
       clearInterval(t5);
       document.removeEventListener('visibilitychange', onVis);
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointermove', wake);
+      document.removeEventListener('keydown', wake);
+      clearTimeout(idleTimer);
       pad.dispose();
     };
   }
