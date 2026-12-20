@@ -870,3 +870,18 @@ body.page-screen > #app { flex: 1 1 auto; min-height: 0; display: flex; flex-dir
 }
 .tc-all.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 .tc-all[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* حالات رحلة ولي الأمر: وصل الطلب ← جاري التجهيز ← تم التسليم */
+.pr-kid.st-prep .pr-act { color: #ffd79a; font-weight: 800; }
+.pr-kid.st-done .pr-btn { background: rgba(87, 217, 143, .16); border-color: #57d98f; }
+.pr-kid.st-done .pr-act { color: #9ae6bb; font-weight: 800; }
+
+/* وسم المنطقة على بطاقة النداء: للمواقف والإدارة فقط.
+   لا يظهر على شاشة المبنى ولا في صفحة المعلمة — إشارة تشغيلية لا خبر عن أحد */
+.nt-meta .zone-tag { font-size: .72rem; padding: 2px 8px; margin-inline-end: 5px; }
+.nt.z3 { border-color: #8fd9b0; box-shadow: 0 0 0 2px rgba(47, 158, 107, .18); }
+.nt.z2 { border-color: var(--wait-line); }
+.zone-tag { font-size: .78rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; border: 1px solid; }
+.zone-tag.z1 { background: #eef1f6; color: var(--muted); border-color: var(--line); }
+.zone-tag.z2 { background: var(--wait-bg); color: var(--wait); border-color: var(--wait-line); }
+.zone-tag.z3 { background: #e8f7ee; color: #1f7a4d; border-color: #8fd9b0; }

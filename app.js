@@ -511,14 +511,25 @@
       .catch(() => { /* يعيد جهاز آخر المحاولة */ });
   }
 
+  // حالة الرحلة كما يراها ولي الأمر: ١ جاري التجهيز، ٢ تم التسليم.
+  // تُكتب خارج عقدة المدرسة لأن ولي الأمر لا يقرأ منها شيئًا.
+  function tripState(key, tok, st) {
+    if (!DB || !key || !tok) return;
+    fetch(`${DB}/trip/${encodeURIComponent(key)}/${encodeURIComponent(tok)}.json`, {
+      method: 'PATCH', body: JSON.stringify({ s: st, c: SV }),
+    }).catch(() => { /* إشعار تقدّم، لا يستحق إزعاج أحد لو فشل */ });
+  }
+
   function applyReq(k, tok, v) {
     const id = studentByTok(tok);
     // رمز مجهول أو قديم أو طلب بائت: نمسحه ولا ننادي
     if (!id || !inWindow(v.t) || now() - v.t > REQ_MAX_AGE) { dropReq(k, tok); return; }
     if (stateOf(id).st === 'none') {
-      const call = { t: SV, r: 1 };
+      const call = { t: SV, r: 1, w: tok };
       if (typeof v.d === 'number') call.d = v.d;
       write('PUT', `calls/${id}`, call);
+      // ولي الأمر ضغط ثم ما سمع شيئًا. الآن يعرف أن طلبه وصل وأن ولده يُجهَّز
+      tripState(k, tok, 1);
     }
     dropReq(k, tok);
   }
@@ -552,6 +563,52 @@
     cur.addEventListener('cancel', () => { cur.close(); if (cur === inboxEs) { inboxEs = null; inboxKey = null; } });
   }
   if (REMOTE) setInterval(inboxWatch, 3000);
+
+  // ---------- بثّ المناطق ----------
+  // ما يصل المدرسة رقمٌ واحد لكل ولي أمر: ١ في الطريق، ٢ استعدوا، ٣ نزّلوه.
+  // يُعرض للمواقف والإدارة فقط — لا على شاشة المبنى ولا في صفحة المعلمة،
+  // لأنه إشارة تشغيلية لا خبرٌ عن مكان أحد.
+  let tripEs = null;
+  let tripKey = null;
+  const zones = new Map(); // رمز ولي الأمر ← { z, u }
+  const ZONE_TTL = 15 * 60000;
+  function zoneFor(id) {
+    const c = (root.calls || {})[id];
+    const v = c && c.w ? zones.get(c.w) : null;
+    if (!v || !v.z) return 0;
+    // منطقة قديمة تكذب: ولي أمر أغلق صفحته قبل نصف ساعة ليس «عند البوابة»
+    if (v.u && now() - v.u > ZONE_TTL) return 0;
+    return v.z;
+  }
+  function tripWatch() {
+    if (!REMOTE) return;
+    const k = String((root.settings || {}).inbox || '');
+    if (!k || k === tripKey) return;
+    if (tripEs) tripEs.close();
+    tripKey = k;
+    zones.clear();
+    const cur = new EventSource(`${DB}/trip/${encodeURIComponent(k)}.json`);
+    tripEs = cur;
+    const take = (path, data) => {
+      const p = String(path || '/').replace(/^\/+|\/+$/g, '');
+      if (!p) {
+        zones.clear();
+        for (const [tok, v] of Object.entries(data || {})) zones.set(tok, v);
+      } else {
+        const [tok, field] = p.split('/');
+        if (!tok) return;
+        if (field) { const o = zones.get(tok) || {}; o[field] = data; zones.set(tok, o); }
+        else if (data == null) zones.delete(tok);
+        else zones.set(tok, data);
+      }
+      emit();
+    };
+    const on = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } take(m.path, m.data); };
+    cur.addEventListener('put', on);
+    cur.addEventListener('patch', on);
+    cur.addEventListener('cancel', () => { cur.close(); if (cur === tripEs) { tripEs = null; tripKey = null; } });
+  }
+  if (REMOTE) setInterval(tripWatch, 3000);
 
   // ---------- النقاط والحضور ----------
   // تعيش كلها **خارج** schools/<KEY>، لأن كل جهاز ينزّل تلك العقدة كاملة عبر
@@ -828,6 +885,8 @@
     if (!c || !isToday(c.t)) { emit(); return; }
     const fn = undoTo(s.id);
     write('PATCH', `calls/${s.id}`, { o: SV });
+    // يقفل الحلقة عند ولي الأمر: «تم التسليم» بدل انتظار بلا خبر
+    if (c.w) tripState(String((root.settings || {}).inbox || ''), c.w, 2);
     remember(`خروج ${s.n}`, fn);
     toast(`${s.n} خرج`, '', { label: 'تراجع', fn: undoLast });
   }
@@ -1119,6 +1178,25 @@
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
   };
   const fmtDist = (m) => (m < 950 ? `${Math.round(m / 50) * 50} متر` : `${(m / 1000).toFixed(1)} كم`);
+
+  // ---------- مناطق القرب ----------
+  // ثلاث حلقات حول المدرسة بدل خريطة حيّة. الحساب يتم على جهاز ولي الأمر،
+  // ولا يُرسل منه إلا رقم المنطقة (١ أو ٢ أو ٣) — لا إحداثيات ولا مسار.
+  // لو تسرّبت قاعدة البيانات كاملة فما فيها موقع بيت ولا طريق سيارة.
+  // المنطقة لا تظهر لولي الأمر ولا للمعلمة: هي إشارة تشغيلية للمواقف والإدارة.
+  const ZONES = { z1: 2000, z2: 800, z3: 250 };
+  const ZONE_TXT = { 1: 'في الطريق', 2: 'استعدوا', 3: 'نزّلوه' };
+  const zoneOf = (d, cfg) => {
+    if (d == null) return 0;
+    const c = cfg || {};
+    const z3 = Number(c.z3) || ZONES.z3;
+    const z2 = Number(c.z2) || ZONES.z2;
+    const z1 = Number(c.z1) || ZONES.z1;
+    if (d <= z3) return 3;
+    if (d <= z2) return 2;
+    if (d <= z1) return 1;
+    return 0;
+  };
   const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const getPos = () => new Promise((res) => {
     if (!navigator.geolocation) { res(null); return; }
@@ -1218,6 +1296,72 @@
     const reqAt = (k) => Number(lsGet('km-req-' + k.t) || 0);
     const waiting = (k) => { const t = reqAt(k); return t && Date.now() - t < 3 * 60000; };
 
+    // ---------- الرحلة: نرسل المنطقة ونقرأ الحالة ----------
+    // الرحلة حيّة ٢٠ دقيقة من الضغط، أو حتى يُسلَّم الولد — أيهما أسبق.
+    const TRIP_TTL = 20 * 60000;
+    const trips = new Map();     // الرمز ← { z, s }
+    const sentZone = new Map();  // آخر منطقة أرسلناها، فلا نكرّر الكتابة
+    let watchId = null;
+    const tripOf = (k) => trips.get(k.t) || null;
+    const live = (k) => {
+      const t = reqAt(k);
+      if (!t || Date.now() - t > TRIP_TTL) return false;
+      return (tripOf(k) || {}).s !== 2;
+    };
+    const tripUrl = (k) => `${DB}/trip/${encodeURIComponent(k.i || inbox)}/${encodeURIComponent(k.t)}.json`;
+
+    async function pushZone(k, z) {
+      if (!z || sentZone.get(k.t) === z) return;
+      sentZone.set(k.t, z);
+      try {
+        await fetch(tripUrl(k), { method: 'PATCH', body: JSON.stringify({ z, u: SV }) });
+      } catch { sentZone.delete(k.t); }
+    }
+
+    // لا نرسل إحداثية أبدًا: الموقع يُحسب هنا ويخرج منه رقم المنطقة وحده
+    function startWatch() {
+      if (watchId != null || !navigator.geolocation) return;
+      watchId = navigator.geolocation.watchPosition((pos) => {
+        if (!pub || typeof pub.lat !== 'number' || typeof pub.lng !== 'number') return;
+        const z = zoneOf(distM(pos.coords.latitude, pos.coords.longitude, pub.lat, pub.lng), pub);
+        for (const k of kids) if (live(k)) pushZone(k, z);
+      }, () => { /* رفض الإذن: الطلب يمشي بلا منطقة */ },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+    }
+    function stopWatch() {
+      if (watchId == null) return;
+      try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
+      watchId = null;
+      sentZone.clear();
+    }
+
+    async function pollTrips() {
+      const act = kids.filter(live);
+      if (!act.length) { stopWatch(); return; }
+      startWatch();
+      let changed = false;
+      for (const k of act) {
+        try {
+          const r = await fetch(tripUrl(k), { cache: 'no-store' });
+          if (!r.ok) continue;
+          const v = await r.json();
+          const was = JSON.stringify(trips.get(k.t) || null);
+          if (JSON.stringify(v) !== was) { trips.set(k.t, v); changed = true; }
+        } catch { /* الشبكة تتعثّر، نعيد بعد أربع ثوانٍ */ }
+      }
+      if (changed) render();
+    }
+
+    // ما يراه ولي الأمر. المنطقة ليست منها: هي إشارة تشغيلية للمدرسة وحدها
+    function tripLabel(k) {
+      if (!reqAt(k)) return null;
+      const st = (tripOf(k) || {}).s;
+      if (st === 2) return { t: '✓ تم التسليم', c: 'done' };
+      if (st === 1) return { t: 'جاري التجهيز…', c: 'prep' };
+      if (!live(k)) return null;
+      return { t: '✓ وصل طلبك', c: 'sent' };
+    }
+
     function removeKid(k) {
       if (!confirm(`تشيل ${k.n || 'الطالب'} من صفحتك؟`)) return;
       const i = kids.indexOf(k);
@@ -1284,14 +1428,19 @@
       allBtn.disabled = busy || kids.every(waiting);
       list.replaceChildren(...kids.map((k) => {
         const w = waiting(k);
-        return el('div', { class: 'pr-kid' + (w ? ' done' : '') },
+        const tl = tripLabel(k);
+        // الحالة تسبق العدّاد: «جاري التجهيز» خبرٌ، و«قبل دقيقتين» مجرد وقت
+        const act = busy ? 'لحظة…'
+          : tl ? `${tl.t}${tl.c === 'sent' ? ' ' + ago(reqAt(k)) : ''}`
+          : '🚗 وصلت — طلّعوه';
+        return el('div', { class: 'pr-kid' + (w ? ' done' : '') + (tl ? ' st-' + tl.c : '') },
           el('button', {
             class: 'pr-btn', type: 'button',
             disabled: busy || shut || w ? true : null,
             onclick: () => request([k]),
           },
             el('span', { class: 'pr-name' }, k.n || 'ولدي'),
-            el('span', { class: 'pr-act' }, busy ? 'لحظة…' : w ? `✓ وصل طلبك ${ago(reqAt(k))}` : '🚗 وصلت — طلّعوه')),
+            el('span', { class: 'pr-act' }, act)),
           el('button', {
             class: 'pr-x', type: 'button', 'aria-label': `شيل ${k.n || 'الطالب'} من صفحتي`,
             onclick: () => removeKid(k),
@@ -1307,7 +1456,9 @@
     }
     render();
     const iv = setInterval(render, 5000);
-    cleanup = () => clearInterval(iv);
+    const ivTrip = setInterval(pollTrips, 4000);
+    pollTrips();
+    cleanup = () => { clearInterval(iv); clearInterval(ivTrip); stopWatch(); };
   }
 
   // ---------- النداء (المواقف) — لكل مبنى نداؤه الخاص ----------
@@ -1449,23 +1600,27 @@
         .slice(0, 12);
 
       const tile = (s, showB) => {
+        const z = s.st === 'called' && s.r ? zoneFor(s.id) : 0;
         const meta = s.st === 'called' ? `${s.late ? '⚠️ تأخّر' : s.r ? '👪 طلب ولي الأمر' : '⏳ ينتظر'} · ${ago(s.t)}`
           : s.st === 'out' ? `✓ خرج ${timeFmt.format(s.o)}`
           : showB ? `${s.c} · ${bldName(s.b)}`
           // القائمة المسطّحة وحدها تحتاج اسم الصف؛ المجموعات تحمله في رأسها
           : (filt === 'called' || nq ? s.c : '');
+        const metaEl = () => el('span', { class: 'nt-meta' },
+          z ? el('span', { class: 'zone-tag z' + z }, ZONE_TXT[z]) : null, meta);
         // الطالب المنادى لا يُعاد نداؤه بلمسة على اسمه — الإجراءان صريحان تحته
         const head = s.st === 'called'
           ? el('div', { class: 'nt-main is-called' },
-              el('span', { class: 'nt-name' }, s.n), el('span', { class: 'nt-meta' }, meta))
+              el('span', { class: 'nt-name' }, s.n), metaEl())
           : el('button', {
               class: 'nt-main', type: 'button',
               onclick: () => {
                 if (s.st === 'out' && !confirm(`${s.n} سبق أن خرج. تنادونه مرة ثانية؟`)) return;
                 callStudent(s);
               },
-            }, el('span', { class: 'nt-name' }, s.n), el('span', { class: 'nt-meta' }, meta));
-        return el('div', { class: 'nt ' + s.st + (s.late ? ' late' : '') }, head,
+            }, el('span', { class: 'nt-name' }, s.n), metaEl());
+        return el('div', { class: 'nt ' + s.st + (s.late ? ' late' : '') + (z ? ' z' + z : '') },
+          head,
           s.st === 'called'
             ? el('div', { class: 'nt-acts' },
                 el('button', {
@@ -2455,6 +2610,10 @@ ${parentLink(s.p, s.n)}
       if (s.salt) body.s = s.salt;
       if (typeof s.lat === 'number' && typeof s.lng === 'number') { body.lat = s.lat; body.lng = s.lng; }
       if (typeof s.rad === 'number') body.r = s.rad;
+      // حلقات القرب: صفحة ولي الأمر تحسب منطقتها منها بلا أن ترسل موقعًا
+      body.z1 = Number(s.z1) || ZONES.z1;
+      body.z2 = Number(s.z2) || ZONES.z2;
+      body.z3 = Number(s.z3) || ZONES.z3;
       if (typeof s.h1 === 'number') body.h1 = s.h1;
       if (typeof s.h2 === 'number') body.h2 = s.h2;
       return fetch(`${DB}/pub/${encodeURIComponent(s.inbox)}.json`, { method: 'PUT', body: JSON.stringify(body) })
@@ -2632,6 +2791,28 @@ ${openLink}
             },
           }),
           el('span', null, 'متر')),
+        el('details', keepOpen('zones'),
+          el('summary', null, 'حلقات القرب (تظهر للمواقف والإدارة فقط)'),
+          el('p', { class: 'hint' },
+            'جهاز ولي الأمر يحسب أي حلقة هو فيها ويرسل رقمها وحده — لا إحداثية ولا مسار. '
+            + 'ولا تظهر له ولا لمعلمة الصف، إنما للمواقف لتعرف متى تنادي، ولك في لوحة المتابعة.'),
+          [['z1', 'في الطريق', ZONES.z1], ['z2', 'استعدوا', ZONES.z2], ['z3', 'نزّلوه', ZONES.z3]]
+            .map(([key, label, dflt]) => el('div', { class: 'inline wrap' },
+              el('span', { class: 'zone-tag ' + key }, label),
+              el('span', null, 'أقرب من'),
+              el('input', {
+                type: 'number', min: '20', max: '50000', step: '50', class: 'num',
+                'aria-label': `${label} — المسافة بالمتر`,
+                value: String(Number(s[key]) || dflt),
+                onchange: (e) => {
+                  const v = Math.min(50000, Math.max(20, Number(e.target.value) || dflt));
+                  e.target.value = String(v);
+                  write('PATCH', 'settings', { [key]: v });
+                  publishPub();
+                },
+              }),
+              el('span', null, 'متر'))),
+          el('p', { class: 'hint' }, 'الأصغر يغلب: من دخل «نزّلوه» لا يُحسب في «استعدوا».')),
         el('div', { class: 'inline wrap' },
           el('span', null, 'الطلبات تُقبل من'), timeIn('h1', typeof s.h1 === 'number' ? s.h1 : 11 * 60),
           el('span', null, 'إلى'), timeIn('h2', typeof s.h2 === 'number' ? s.h2 : 15 * 60),

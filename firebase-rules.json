@@ -34,6 +34,15 @@
           "h2": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1440"
           },
+          "z1": {
+            ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 50000"
+          },
+          "z2": {
+            ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 50000"
+          },
+          "z3": {
+            ".validate": "newData.isNumber() && newData.val() >= 20 && newData.val() <= 50000"
+          },
           "$other": {
             ".validate": false
           },
@@ -104,6 +113,9 @@
             },
             "d": {
               ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+            },
+            "w": {
+              ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 64"
             },
             "$other": {
               ".validate": false
@@ -209,6 +221,29 @@
         }
       }
     },
+    "trip": {
+      "$k": {
+        ".read": "$k.length >= 20",
+        "$tok": {
+          ".write": "$k.length >= 20 && root.child('p').child($tok).exists()",
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3"
+          },
+          "u": {
+            ".validate": "newData.isNumber()"
+          },
+          "s": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 2"
+          },
+          "c": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
     "pub": {
       "$k": {
         ".read": "$k.length >= 20",
@@ -221,6 +256,15 @@
         },
         "r": {
           ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 20000"
+        },
+        "z1": {
+          ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 50000"
+        },
+        "z2": {
+          ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 50000"
+        },
+        "z3": {
+          ".validate": "newData.isNumber() && newData.val() >= 20 && newData.val() <= 50000"
         },
         "h1": {
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1440"
