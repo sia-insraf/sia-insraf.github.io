@@ -1432,8 +1432,18 @@
           const r = await fetch(tripUrl(k), { cache: 'no-store' });
           if (!r.ok) continue;
           const v = await r.json();
-          const was = JSON.stringify(trips.get(k.t) || null);
-          if (JSON.stringify(v) !== was) { trips.set(k.t, v); changed = true; }
+          const prev = trips.get(k.t) || null;
+          if (JSON.stringify(v) === JSON.stringify(prev)) continue;
+          const old = prev && prev.s;
+          trips.set(k.t, v);
+          changed = true;
+          // ينبّه عند تغيّر الحالة وحده: التنبيه مع كل استطلاع إزعاجٌ كل أربع ثوانٍ
+          const st = v && v.s;
+          if (st && st !== old) {
+            const who = k.n || 'ولدك';
+            if (st === 1) alertUser('جاري التجهيز', `${who} — المدرسة استلمت طلبك`);
+            if (st === 2) alertUser('تم التسليم ✓', `${who} خرج`);
+          }
         } catch { /* الشبكة تتعثّر، نعيد بعد أربع ثوانٍ */ }
       }
       if (changed) render();
@@ -1474,6 +1484,11 @@
     async function request(ks) {
       const list2 = ks.filter((k) => !waiting(k));
       if (!list2.length) return;
+      // الضغطة هي اللحظة الوحيدة التي يسمح فيها المتصفح بفتح الصوت، وهي أيضًا
+      // اللحظة التي يفهم فيها ولي الأمر لماذا نطلب إذن الإشعار
+      try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch { /* غير مدعوم */ }
+      if (actx && actx.state !== 'running') actx.resume().catch(() => {});
+      askNotify();
       busy = true; render();
       const pos = await getPos();
       let d = null;
@@ -1800,6 +1815,34 @@
 
   // ---------- صفحة المبنى / الصف (التلفزيون أو جوال المعلمة) ----------
   let actx = null;
+  // ---------- التثبيت والتنبيه ----------
+  // عامل الخدمة يجعلها تطبيقًا يُضاف للشاشة الرئيسية ويفتح بلا إنترنت،
+  // وهو شرط iOS لتسليم أي إشعار. يُسجَّل بعد التحميل حتى لا يزاحم أول رسم.
+  let swReg = null;
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then((r) => { swReg = r; })
+        .catch(() => { /* متصفح قديم: التطبيق يشتغل بلا تثبيت */ });
+    });
+  }
+
+  const canNotify = () => 'Notification' in window && Notification.permission === 'granted';
+  function askNotify() {
+    if (!('Notification' in window) || Notification.permission !== 'default') return;
+    Notification.requestPermission().catch(() => { /* رفض، ولا يتكرر السؤال */ });
+  }
+  // الاهتزاز للجوال في الجيب، والصوت لمن ينظر، والإشعار لمن خرج من الصفحة
+  function alertUser(title, body) {
+    try { if (navigator.vibrate) navigator.vibrate([90, 60, 90]); } catch { /* غير مدعوم */ }
+    chime();
+    if (!canNotify() || !document.hidden) return;
+    const opt = { body, icon: 'assets/icon-192.png', badge: 'assets/favicon-32.png', lang: 'ar', dir: 'rtl', tag: 'sia-trip' };
+    try {
+      if (swReg && swReg.showNotification) swReg.showNotification(title, opt);
+      else new Notification(title, opt);
+    } catch { /* المتصفح رفض، والصوت والاهتزاز وصلا */ }
+  }
+
   function chime() {
     try {
       // بلا سياق شغّال لا صوت — وإنشاء مذبذبات على سياق معلّق يكدّسها حتى
