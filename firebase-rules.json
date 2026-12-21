@@ -221,6 +221,18 @@
         }
       }
     },
+    "pa": {
+      "$tok": {
+        ".read": "$tok.length >= 20",
+        ".write": "$tok.length >= 20 && root.child('p').child($tok).exists()",
+        "a": {
+          ".validate": "newData.isString() && newData.val().length <= 40000 && newData.val().beginsWith('data:image/')"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "trip": {
       "$k": {
         ".read": "$k.length >= 20",

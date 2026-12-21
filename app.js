@@ -580,6 +580,22 @@
     if (v.u && now() - v.u > ZONE_TTL) return 0;
     return v.z;
   }
+  // صورة ولي الأمر تُجلب عند أول نداء له وتبقى في الذاكرة. لا تدخل المزامنة
+  // الحيّة: صورة واحدة أكبر من قائمة المدرسة كلها.
+  const avas = new Map();
+  function avaFor(id) {
+    const c = (root.calls || {})[id];
+    const tok = c && c.w;
+    if (!tok) return '';
+    if (avas.has(tok)) return avas.get(tok) || '';
+    avas.set(tok, '');
+    fetch(`${DB}/pa/${encodeURIComponent(tok)}.json`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v) => { if (v && typeof v.a === 'string') { avas.set(tok, v.a); emit(); } })
+      .catch(() => { /* بلا صورة، والنداء يمشي */ });
+    return '';
+  }
+
   function tripWatch() {
     if (!REMOTE) return;
     const k = String((root.settings || {}).inbox || '');
@@ -1232,11 +1248,73 @@
 
     let pub = null;
     let busy = false;
+
+    // ---------- صورة ولي الأمر ----------
+    // يراها من يسلّم الولد عند البوابة فيتأكد ممّن يستلمه.
+    // تُصغَّر هنا إلى ١٦٠ بكسل قبل أن تُرسل: صورة الجوال ثلاثة ميغابايت،
+    // وقاعدة البيانات هذه ليست مخزن صور. وتُمسح بضغطة متى شاء.
+    const AVA_PX = 160;
+    const LS_AVA = 'km-ava';
+    let avatar = lsGet(LS_AVA) || '';
+    const avaUrl = () => `${DB}/pa/${encodeURIComponent((kids[0] || {}).t || '')}.json`;
+
+    function shrink(file) {
+      return new Promise((res, rej) => {
+        const img = new Image();
+        img.onload = () => {
+          const side = Math.min(img.width, img.height);
+          const c = document.createElement('canvas');
+          c.width = c.height = AVA_PX;
+          const g = c.getContext('2d');
+          g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVA_PX, AVA_PX);
+          URL.revokeObjectURL(img.src);
+          res(c.toDataURL('image/jpeg', 0.7));
+        };
+        img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error('ما قدرنا نقرأ الصورة')); };
+        img.src = URL.createObjectURL(file);
+      });
+    }
+
+    const avaIn = el('input', {
+      type: 'file', accept: 'image/*', hidden: true,
+      onchange: async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const data = await shrink(f);
+          avatar = data;
+          lsSet(LS_AVA, data);
+          render();
+          for (const k of kids) {
+            await fetch(`${DB}/pa/${encodeURIComponent(k.t)}.json`, { method: 'PUT', body: JSON.stringify({ a: data }) });
+          }
+          toast('انحفظت صورتك', 'ok');
+        } catch (err) {
+          toast(String((err && err.message) || 'ما انحفظت الصورة'), 'err');
+        }
+      },
+    });
+    const avaBtn = el('button', {
+      type: 'button', 'aria-label': 'صورتك لمن يسلّم ولدك',
+      onclick: () => {
+        if (!avatar) { avaIn.click(); return; }
+        if (confirm('تشيل صورتك؟')) {
+          avatar = '';
+          lsSet(LS_AVA, null);
+          for (const k of kids) fetch(`${DB}/pa/${encodeURIComponent(k.t)}.json`, { method: 'DELETE' }).catch(() => {});
+          render();
+        } else { avaIn.click(); }
+      },
+    });
+    const avaBox = el('div', { class: 'pr-me' }, avaBtn, el('small', null, 'صورتك'), avaIn);
+
     const head = el('header', { class: 'pr-head' },
       el('img', { class: 'pr-logo', src: 'assets/icon-192.png', alt: '' }),
       el('div', { class: 'pr-ttl' },
         el('strong', null, CFG.schoolName || 'المدرسة'),
-        el('small', null, 'طلب انصراف')));
+        el('small', null, 'طلب انصراف')),
+      avaBox);
     const note = el('p', { class: 'pr-note' });
     const list = el('div', { class: 'pr-kids' });
 
@@ -1289,7 +1367,16 @@
     }
     const allBtn = el('button', { class: 'btn primary big pr-all', type: 'button', hidden: true, onclick: () => request(kids) }, '🚗 وصلت — طلّعوا الكل');
     const foot = el('p', { class: 'pr-foot' }, 'اضغط وأنت قريب من المدرسة. موقعك والرقم المدني يُستخدمان على جهازك فقط، وما يُحفظ عندنا منهما شيء.');
-    app.append(head, note, allBtn, list, addBox, foot);
+    // تلميح الإضافة للشاشة الرئيسية: يفتح الصفحة بضغطة، وهو شرط الإشعارات
+    // على الآيفون. يُغلق مرة واحدة فلا يلاحق ولي الأمر كل يوم.
+    const LS_TIP = 'km-tip-home';
+    const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const tip = el('div', { class: 'pr-tip', hidden: true },
+      el('span', null, 'ثبّتها على جوالك: من قائمة المتصفح اختر «أضف إلى الشاشة الرئيسية»، فتفتح بضغطة واحدة.'),
+      el('button', { type: 'button', 'aria-label': 'إخفاء', onclick: () => { lsSet(LS_TIP, '1'); tip.hidden = true; } }, '✕'));
+
+    // الزر الجامع تحت القائمة لا فوقها: فوقها كان يكرّر أزرار الأولاد ويسبقها
+    app.append(head, el('div', { class: 'pr-wrap' }, note, list, allBtn, tip, addBox, foot));
 
     const mins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
     const openNow = () => !pub || pub.h1 == null || pub.h2 == null || (mins() >= pub.h1 && mins() <= pub.h2);
@@ -1411,6 +1498,9 @@
     }
 
     function render() {
+      avaBtn.classList.toggle('has', !!avatar);
+      avaBtn.replaceChildren(avatar ? el('img', { src: avatar, alt: '' }) : '＋');
+      avaBox.hidden = !kids.length;
       if (!kids.length) {
         note.className = 'pr-note warn';
         note.textContent = 'أضف ولدك برقمه المدني، ومرة وحدة تكفي — جهازك بيتذكّره.';
@@ -1426,6 +1516,7 @@
         : 'اضغط أول ما تقرب من المدرسة، فينزل اسم ولدك على شاشة مبناه.';
       allBtn.hidden = kids.length < 2 || shut;
       allBtn.disabled = busy || kids.every(waiting);
+      tip.hidden = !kids.length || standalone() || lsGet(LS_TIP) === '1';
       list.replaceChildren(...kids.map((k) => {
         const w = waiting(k);
         const tl = tripLabel(k);
@@ -1606,11 +1697,13 @@
           : showB ? `${s.c} · ${bldName(s.b)}`
           // القائمة المسطّحة وحدها تحتاج اسم الصف؛ المجموعات تحمله في رأسها
           : (filt === 'called' || nq ? s.c : '');
+        const ava = s.st === 'called' && s.r ? avaFor(s.id) : '';
         const metaEl = () => el('span', { class: 'nt-meta' },
           z ? el('span', { class: 'zone-tag z' + z }, ZONE_TXT[z]) : null, meta);
         // الطالب المنادى لا يُعاد نداؤه بلمسة على اسمه — الإجراءان صريحان تحته
         const head = s.st === 'called'
           ? el('div', { class: 'nt-main is-called' },
+              ava ? el('img', { class: 'nt-ava', src: ava, alt: 'صورة ولي الأمر', loading: 'lazy' }) : null,
               el('span', { class: 'nt-name' }, s.n), metaEl())
           : el('button', {
               class: 'nt-main', type: 'button',
