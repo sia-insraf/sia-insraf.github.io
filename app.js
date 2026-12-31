@@ -2979,6 +2979,12 @@
       };
       const blds = buildings();
       const rowsOf = (bid) => list.filter((s) => s.b === bid).map((s) => ({ ...s, ...stOf(s.id) }));
+      // حالة الصف في كلمة ولون: مكتمل أخضر، ناقص برتقالي، لم يصل أحد رمادي
+      // مبنًى بلا طلبة ليس «مكتملًا» — لا أحد فيه ليكتمل
+      const stateOf = (ct) => (!ct.all ? 'zero' : ct.none === 0 ? 'full'
+        : ct.now + ct.out === 0 ? 'zero' : 'part');
+      const stateTxt = (ct) => (!ct.all ? 'لا طلبة' : ct.none === 0 ? '✓ مكتمل'
+        : ct.now + ct.out === 0 ? 'لم يصل أحد' : arNum(`ناقص ${ct.none}`));
       const tally = (rs) => ({
         now: rs.filter((r) => r.k === 'in').length,
         out: rs.filter((r) => r.k === 'out').length,
@@ -3001,9 +3007,11 @@
           },
         },
           el('span', { class: 'lv-name' }, b.name, el('small', null, b.desc || '')),
-          el('span', { class: 'lv-now' }, el('b', null, arNum(t.now)), el('small', null, 'الآن')),
-          el('span', { class: 'lv-rest' },
-            arNum(`دخلوا ${t.now + t.out}`), ' · ', arNum(`خرجوا ${t.out}`), ' · ', arNum(`لم يصلوا ${t.none}`)));
+          t.all ? el('span', { class: `lv-now is-${stateOf(t)}` },
+            el('b', null, arNum(t.now + t.out)), el('i', null, arNum(`من ${t.all}`))) : el('span'),
+          el('span', { class: 'lv-rest' }, el('em', { class: `lv-tag is-${stateOf(t)}` }, stateTxt(t)),
+            t.now ? el('span', null, arNum(`${t.now} في المبنى`)) : null,
+            t.out ? el('span', null, arNum(`خرج ${t.out}`)) : null));
         if (!isOpen) return el('section', { class: 'card lv-card' }, head);
 
         const sortRows = (xs) => [...xs].sort((a, b2) => (b2.i || 0) - (a.i || 0) || cmpText(a.n, b2.n));
@@ -3050,20 +3058,28 @@
               class: 'lv-crumb', type: 'button',
               onclick: () => { opCls = ''; lsSet('km-live-c', ''); render(); },
             }, '‹ كل صفوف ', b.name),
-            el('h3', { class: 'lv-ch' }, arNum(openCls),
-              el('small', null, arNum(`${ct.now} الآن · ${ct.out} خرجوا · ${ct.none} لم يصلوا`))),
+            el('h3', { class: `lv-ch is-${stateOf(ct)}` }, arNum(openCls),
+              el('em', null, stateTxt(ct)),
+              el('small', null, arNum(`${ct.now + ct.out} من ${ct.all} وصلوا`)),
+              ct.out ? el('small', null, arNum(`خرج ${ct.out}`)) : null),
             table(xs), dl(xs, openCls));
         }
         return el('section', { class: 'card lv-card' }, head,
           el('div', { class: 'lv-cls' }, clsKeys.map((c) => {
             const ct = tally(byCls.get(c));
+            const came = ct.now + ct.out;
             return el('button', {
-              class: 'lv-cb', type: 'button',
+              class: `lv-cb is-${stateOf(ct)}`, type: 'button',
               onclick: () => { opCls = c; lsSet('km-live-c', c); render(); },
             },
               el('span', { class: 'lv-cn' }, arNum(c)),
-              el('span', { class: 'lv-cnow' }, el('b', null, arNum(ct.now)), el('small', null, 'الآن')),
-              el('span', { class: 'lv-cr' }, arNum(`${ct.out} خرجوا · ${ct.none} لم يصلوا`)));
+              // «٤ من ٥» أوضح من ثلاثة أرقام أكثرها أصفار
+              el('span', { class: 'lv-cnum' }, el('b', null, arNum(came)),
+                el('i', null, arNum(`من ${ct.all}`))),
+              el('span', { class: 'lv-bar' },
+                el('i', { style: `width:${ct.all ? Math.round((came / ct.all) * 100) : 0}%` })),
+              el('span', { class: 'lv-cst' }, stateTxt(ct)),
+              ct.out ? el('span', { class: 'lv-cout' }, arNum(`خرج ${ct.out}`)) : null);
           })),
           dl(rs, b.name));
       };
@@ -3147,9 +3163,9 @@
         el('section', { class: 'card' },
           el('h2', null, arNum(`${dateFmt.format(new Date(now()))} — ${timeFmt.format(new Date(now()))}`)),
           el('div', { class: 'dash-nums lv-nums' },
-            el('div', { class: 'dash-n' }, el('b', null, arNum(total.now)), el('small', null, 'في المدرسة الآن')),
-            el('div', { class: 'dash-n' }, el('b', null, arNum(total.out)), el('small', null, 'خرجوا')),
-            el('div', { class: 'dash-n' + (total.none ? ' bad' : '') },
+            el('div', { class: 'dash-n tone-in' }, el('b', null, arNum(total.now)), el('small', null, 'في المدرسة الآن')),
+            el('div', { class: 'dash-n tone-out' }, el('b', null, arNum(total.out)), el('small', null, 'خرجوا')),
+            el('div', { class: 'dash-n' + (total.none ? ' bad' : ' tone-ok') },
               el('b', null, arNum(total.none)), el('small', null, 'لم يصلوا'))),
           el('p', { class: 'hint' }, 'الأوقات من ساعة الخادم لا من ساعة الجهاز. اضغط أي مبنى لتفاصيله.')),
         // الفرد ضروري: replaceChildren تقبل العقد لا المصفوفات، فتطبع المصفوفة نصًّا
