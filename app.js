@@ -2024,6 +2024,8 @@
   function viewScreen() {
     document.body.className = 'page-screen';
     const code = P.get('code') || '';
+    // وضع الجهاز يفصل الشاشتين: «حضور» من وصل فقط، و«انصراف» كما كانت دائمًا
+    const inMode = modeOf() === MODE_IN;
 
     const title = el('h1');
     const sub = el('small');
@@ -2176,30 +2178,35 @@
       pinBtn.hidden = !scope;
       if (!scope) { title.textContent = 'رمز غير معروف'; sub.textContent = ''; return; }
 
-      title.textContent = arNum(scope.title);
+      title.textContent = arNum(inMode ? `الحضور — ${scope.title}` : scope.title);
       updPin();
       // اسم المدرسة أولًا: لو انتهى السطر برمز إنجليزي (G5) وقع الفاصل «·»
       // بعده بحكم اتجاه النص فصار يُقرأ «G50»
       sub.textContent = arNum([CFG.schoolName, scope.sub].filter(Boolean).join(' · '));
-      document.title = arNum(`${scope.title} · نداء الانصراف`);
+      document.title = arNum(`${inMode ? 'الحضور — ' : ''}${scope.title} · نداء الانصراف`);
 
       const full = [...scope.ids].map((id) => ({ id, ...root.students[id], ...stateOf(id) }));
       // الشاشة تعرض من هو في المبنى فعلًا: من لم يصل الصباح ليس بينهم.
       // وإن لم يُسجَّل حضورٌ أصلًا نعرض الجميع، وإلا فرغت شاشة التلفزيون.
       // ومن نودي يبقى ظاهرًا مهما كان، فالنداء نفسه دليل وجوده.
+      // شاشتان لا واحدة: شاشة الانصراف كما هي بكل الطلبة واللوحين، وشاشة
+      // الحضور بمن وصل فقط وبلا لوح انتظار — اللوح لا معنى له قبل الانصراف.
       const camed = (id) => typeof dayLog.i[id] === 'number';
-      const took = full.some((s) => camed(s.id));
-      const list = took ? full.filter((s) => camed(s.id) || s.st !== 'none') : full;
-      // لا نسمّيها «الحاضرين» إلا إذا كانت كذلك فعلًا
-      rosterTitle.textContent = took ? 'الحاضرين' : 'كل الطلبة';
+      const list = inMode ? full.filter((s) => camed(s.id)) : full;
+      rosterTitle.textContent = inMode ? 'الحاضرين' : 'كل الطلبة';
       const called = list.filter((s) => s.st === 'called').sort((a, b) => b.t - a.t);
       const nOut = list.filter((s) => s.st === 'out').length;
       const multiB = new Set(list.map((s) => s.b)).size > 1;
 
-      stats.replaceChildren(
+      // العدّادات تتبع الشاشة: «ينتظر/خرج/لم يُنادَ» لا معنى لها صباحًا
+      stats.replaceChildren(...(inMode ? [
+        el('div', { class: 'stat out' }, el('b', null, String(list.length)), el('span', null, 'حضر')),
+        el('div', { class: 'stat none' }, el('b', null, String(full.length - list.length)), el('span', null, 'ما وصل')),
+      ] : [
         el('div', { class: 'stat called' }, el('b', null, String(called.length)), el('span', null, 'ينتظر')),
         el('div', { class: 'stat out' }, el('b', null, String(nOut)), el('span', null, 'خرج')),
-        el('div', { class: 'stat none' }, el('b', null, String(list.length - called.length - nOut)), el('span', null, 'لم يُنادَ')));
+        el('div', { class: 'stat none' }, el('b', null, String(list.length - called.length - nOut)), el('span', null, 'لم يُنادَ')),
+      ]));
 
       // البطاقات الكبيرة للمنتظرين (نحافظ عليها حتى لا تتكرر الحركة)
       const seen = new Set();
@@ -2241,8 +2248,8 @@
       // فراغًا بنفسجيًا بينما تزدحم القائمة، وعشرون منتظرًا يحتاجون المساحة كلها
       const split = n === 0 ? 0.5 : n <= 2 ? 0.85 : n <= 4 ? 1.15 : n <= 8 ? 1.5 : 2;
       body.style.setProperty('--split', split + 'fr');
-      // اللوح الفاضي كان يأخذ ثلث الشاشة طول الصباح ليقول «لا يوجد أحد»
-      body.classList.toggle('solo', n === 0);
+      // لوح الانتظار لشاشة الانصراف وحدها
+      body.classList.toggle('solo', inMode);
       // الأعمدة تتبع العدد، لكن الأسماء الطويلة (عبدالمحسن، عبدالوهاب) تحتاج
       // عمودًا أعرض وإلا انكسرت بنص الكلمة — والبقية يعرضها التدوير
       const maxWord = called.reduce((m, s) => Math.max(m, longestWord(s.n)), 0);
@@ -2283,11 +2290,14 @@
       for (const g of keys) groups.get(g).sort((a, b) => rank[a.st] - rank[b.st] || cmpText(a.n, b.n));
       // القائمة تُبنى كل ١٥ ثانية طول اليوم. بناء مئات العناصر بلا داعٍ يرهق
       // التلفزيون ويقطع التدوير السلس، فلا نبنيها إلا إذا تغيّر محتواها فعلًا.
-      const sig = keys.map((g) => g + ':' + groups.get(g).map((s) => s.id + s.st + s.b + s.n).join(',')).join('|');
+      const sig = (list.length ? '' : 'none|') + keys.map((g) => g + ':' + groups.get(g).map((s) => s.id + s.st + s.b + s.n).join(',')).join('|');
       if (sig !== rosterSig) {
         rosterSig = sig;
         const rosterTop = roster.scrollTop;
-        roster.replaceChildren(...keys.map((g) => {
+        if (!list.length) {
+          roster.replaceChildren(el('div', { class: 'called-empty' },
+            el('p', null, inMode ? 'ما وصل أحد بعد' : 'ما فيه طلبة في هذا المبنى')));
+        } else roster.replaceChildren(...keys.map((g) => {
           const items = groups.get(g);
           const outN = items.filter((s) => s.st === 'out').length;
           // في عرض «كل المباني» نذكر المبنى في العنوان، وإلا تشابهت الصفوف
