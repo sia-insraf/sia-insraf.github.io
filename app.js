@@ -2182,7 +2182,13 @@
       sub.textContent = arNum([CFG.schoolName, scope.sub].filter(Boolean).join(' · '));
       document.title = arNum(`${scope.title} · نداء الانصراف`);
 
-      const list = [...scope.ids].map((id) => ({ id, ...root.students[id], ...stateOf(id) }));
+      const full = [...scope.ids].map((id) => ({ id, ...root.students[id], ...stateOf(id) }));
+      // الشاشة تعرض من هو في المبنى فعلًا: من لم يصل الصباح ليس بينهم.
+      // وإن لم يُسجَّل حضورٌ أصلًا نعرض الجميع، وإلا فرغت شاشة التلفزيون.
+      // ومن نودي يبقى ظاهرًا مهما كان، فالنداء نفسه دليل وجوده.
+      const camed = (id) => typeof dayLog.i[id] === 'number';
+      const list = full.some((s) => camed(s.id))
+        ? full.filter((s) => camed(s.id) || s.st !== 'none') : full;
       const called = list.filter((s) => s.st === 'called').sort((a, b) => b.t - a.t);
       const nOut = list.filter((s) => s.st === 'out').length;
       const multiB = new Set(list.map((s) => s.b)).size > 1;
@@ -2328,6 +2334,10 @@
     tick();
     subs.add(render);
     render();
+    // سجل اليوم: الشاشة تحتاجه لتعرف من حضر
+    const pullDay = () => loadDay(true).then(() => render()).catch(() => { /* نعيد بعد قليل */ });
+    pullDay();
+    const t0 = setInterval(pullDay, 20000);
     const t1 = setInterval(tick, 1000);
     const t2 = setInterval(render, 15000);
     const t4 = setInterval(cycleCards, 5000);
@@ -2336,6 +2346,7 @@
       try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch { /* ignore */ }
       document.removeEventListener('pointerdown', unlockScreen);
       document.removeEventListener('keydown', unlockScreen);
+      clearInterval(t0);
       clearInterval(t1);
       clearInterval(t2);
       clearInterval(t4);
