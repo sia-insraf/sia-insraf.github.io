@@ -265,13 +265,21 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, button:focus-visi
 .tab.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 .tabs.dim { opacity: .45; }
 .chip.on { background: var(--wait); color: #fff; border-color: var(--wait); }
-.summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .92rem; color: var(--muted); }
-.sum-stats { display: flex; gap: 4px; font-size: .85rem; }
+/* يلتفّ: «٢٢ ما سُجّل حضورهم — اعرضهم» بجنب الأرقام الثلاثة أعرض من جوال،
+   وصفٌّ لا يلتفّ يدفع الصفحة كلها فتنزاح الترويسة وتُقصّ الحواف */
+.summary {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; font-size: .92rem; color: var(--muted);
+}
+.sum-stats { display: flex; flex-wrap: wrap; gap: 4px; font-size: .85rem; }
+.summary > .chip { flex: 1 1 auto; white-space: normal; text-align: center; }
 .sum-stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .sum-stats .dot { margin-inline: 0 5px; }
 /* الأرقام نفسها هي الأزرار: المسؤول يشير إلى الرقم الذي يريده */
+/* gap لا مسافة نصية: الزر flex، وعقدة المسافة بين الاسم والرقم تُبتلع
+   فيُقرأ «ينتظر١» ملتصقًا */
 .sum-b {
-  display: flex; align-items: center; white-space: nowrap;
+  display: flex; align-items: center; gap: .3em; white-space: nowrap;
   font: inherit; font-size: .85rem; color: var(--muted);
   min-height: 34px; padding: 2px 9px; border-radius: 999px;
   background: transparent; border: 1px solid transparent; cursor: pointer;
