@@ -215,6 +215,16 @@
               ".validate": "newData.val() === true"
             }
           },
+          "i": {
+            "$s": {
+              ".validate": "newData.isNumber()"
+            }
+          },
+          "o": {
+            "$s": {
+              ".validate": "newData.isNumber()"
+            }
+          },
           "$other": {
             ".validate": false
           }

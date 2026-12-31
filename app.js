@@ -596,6 +596,20 @@
     return '';
   }
 
+  // سجلّ اليوم: من دخل ومتى، ومن خرج ومتى. خارج عقدة المدرسة مثل بقية السجلات
+  let dayLog = { i: {}, o: {} };
+  let dayLogFor = '';
+  async function loadDay(force) {
+    const d = ymd();
+    if (!force && dayLogFor === d) return dayLog;
+    const v = await readAt(`${atRoot()}/${d}`);
+    dayLog = { i: (v && v.i) || {}, o: (v && v.o) || {} };
+    dayLogFor = d;
+    return dayLog;
+  }
+  const markIn = (id) => writeAt('PUT', `${atRoot()}/${ymd()}/i/${id}`, SV);
+  const markOutAt = (id) => writeAt('PUT', `${atRoot()}/${ymd()}/o/${id}`, SV);
+
   function tripWatch() {
     if (!REMOTE) return;
     const k = String((root.settings || {}).inbox || '');
@@ -734,6 +748,16 @@
       clearTimeout(timer);
     }
   }
+
+  // ---------- الحضور والانصراف ----------
+  // وضع الجهاز: صباحًا «حضور» ووقت الانصراف «انصراف». يبقى محفوظًا على الجهاز
+  // لأن جهاز البوابة يظل في وضع واحد طول الفترة، فلا يُسأل مع كل فتحة.
+  const MODE_IN = 'in';
+  const MODE_OUT = 'out';
+  const modeOf = () => (P.get('m') === MODE_IN ? MODE_IN : P.get('m') === MODE_OUT ? MODE_OUT
+    : lsGet('km-mode') === MODE_IN ? MODE_IN : MODE_OUT);
+  const setMode = (m) => lsSet('km-mode', m);
+  const MODE_TXT = { in: 'الحضور', out: 'الانصراف' };
 
   const ptRoot = () => `pt/${encodeURIComponent(KEY || 'demo')}`;
   const atRoot = () => `at/${encodeURIComponent(KEY || 'demo')}`;
@@ -901,6 +925,8 @@
     if (!c || !isToday(c.t)) { emit(); return; }
     const fn = undoTo(s.id);
     write('PATCH', `calls/${s.id}`, { o: SV });
+    // السجل اليومي يحمل الوقت الدقيق، وعقدة المدرسة تُمسح كل يوم
+    markOutAt(s.id).catch(() => { /* النداء تم، والسجل يُصحَّح بالتحديث */ });
     // يقفل الحلقة عند ولي الأمر: «تم التسليم» بدل انتظار بلا خبر
     if (c.w) tripState(String((root.settings || {}).inbox || ''), c.w, 2);
     remember(`خروج ${s.n}`, fn);
@@ -1017,7 +1043,7 @@
     document.body.className = '';
     window.scrollTo(0, 0);
     if (P.get('p') || P.get('i') || (PARENT && !P.get('v'))) { viewParent(); return; }
-    const views = { home: viewHome, call: viewCall, screen: viewScreen, manage: viewManage, teach: viewTeach, dash: viewDash };
+    const views = { home: viewHome, call: viewCall, screen: viewScreen, manage: viewManage, teach: viewTeach, dash: viewDash, live: viewLive };
     (views[P.get('v') || 'home'] || viewHome)();
   }
   window.addEventListener('hashchange', route);
@@ -1138,6 +1164,19 @@
             onclick: () => { setHomeTarget(null); toast('تم إلغاء التثبيت', 'ok'); render(); },
           }, 'إلغاء التثبيت')));
       }
+      // الفترة قبل كل شيء: الجهاز نفسه يسجّل الحضور صباحًا والانصراف بعد الظهر،
+      // فاختيارها فوق يغيّر ما تفتحه بقية الصفحة بدل أن يُسأل عنه في كل خطوة
+      const mode = modeOf();
+      const modeBtn = (m, label, hint) => el('button', {
+        class: 'mode-b' + (mode === m ? ' on' : ''), type: 'button',
+        'aria-pressed': String(mode === m),
+        onclick: () => { setMode(m); render(); },
+      }, el('strong', null, label), el('small', null, hint));
+      body.append(el('div', { class: 'mode-pick', role: 'group', 'aria-label': 'الفترة' },
+        modeBtn(MODE_IN, 'الحضور', 'تسجيل من وصل الصباح'),
+        modeBtn(MODE_OUT, 'الانصراف', 'نداء الطلبة للخروج')));
+
+      const inMode = mode === MODE_IN;
       body.append(
         form,
         el('div', { class: 'screens' },
@@ -1147,12 +1186,21 @@
               el('small', null, b.desc || ''),
               el('span', { class: 'code-tag' }, 'الرمز: ', el('b', null, b.code || '—'))),
             el('div', { class: 'b-actions' },
-              el('a', { class: 'btn small primary', href: link('call', { code: b.code || b.name }) }, '📣 النداء'),
+              el('a', { class: 'btn small primary', href: link('call', { code: b.code || b.name, m: mode }) },
+                inMode ? '✅ تسجيل الحضور' : '📣 النداء'),
               el('a', { class: 'btn small', href: link('screen', { code: b.code || b.name }) }, '🖥️ الشاشة')),
             safeUrl(b.map) ? el('a', { class: 'map-link', href: safeUrl(b.map), target: '_blank', rel: 'noopener' }, '📍 ', b.addr || 'الموقع') : null))),
-        el('a', { class: 'tile tile-call', href: link('call') },
-          el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, '📣'),
-          el('span', null, el('strong', null, 'النداء — المواقف'), el('small', null, 'للمسؤول عند كل مبنى: اضغط على اسم الطالب فيظهر على شاشة المبنى'))),
+        el('a', { class: 'tile tile-call', href: link('call', { m: mode }) },
+          el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, inMode ? '✅' : '📣'),
+          el('span', null,
+            el('strong', null, inMode ? 'الحضور — البوابة' : 'النداء — المواقف'),
+            el('small', null, inMode
+              ? 'اضغط على اسم الطالب أول ما يصل، فيُسجَّل وقت دخوله'
+              : 'للمسؤول عند كل مبنى: اضغط على اسم الطالب فيظهر على شاشة المبنى'))),
+        isAdmin() ? el('a', { class: 'tile', href: link('live') },
+          el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, '👥'),
+          el('span', null, el('strong', null, 'من في المدرسة الآن'),
+            el('small', null, 'عدد الموجودين في كل مبنى، ووقت دخول كل طالب وخروجه'))) : '',
         // التوزيع يظهر فقط على جهاز المسؤول (اللي فتح صفحة التوزيع مرة من رابطها المباشر)
         isAdmin() ? el('a', { class: 'tile', href: link('manage') },
           el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, '🗂️'),
@@ -1591,6 +1639,7 @@
     }
 
     lsSet('km-call-code', code);
+    const inMode = modeOf() === MODE_IN;
     let q = '';
     // 'all' أو حالة واحدة: called ينتظر، out خرج، none لم يُنادَ بعد
     let filt = 'all';
@@ -1640,6 +1689,29 @@
     subs.add(updPin);
     const undoRow = el('div', { class: 'undo-row' }, undoButton('btn undo-btn'), pinBtn,
       el('a', { class: 'btn small ghost', href: link('call') }, 'تغيير المبنى'));
+    // وقت الوصول يُكتب فور اللمسة. الكتابة متفائلة: نعرضها ثم نصحّح لو فشلت،
+    // لأن موظف البوابة يضغط عشرات الأسماء في دقائق ولا ينتظر ردًّا بين اثنين
+    async function arrive(s) {
+      if (typeof dayLog.i[s.id] === 'number') return;
+      dayLog.i[s.id] = now();
+      render();
+      try { await markIn(s.id); } catch (e) {
+        delete dayLog.i[s.id];
+        render();
+        toast(`ما انحفظ (${String((e && e.message) || e)})`, 'err');
+      }
+    }
+    async function unarrive(s) {
+      const was = dayLog.i[s.id];
+      delete dayLog.i[s.id];
+      render();
+      try { await writeAt('DELETE', `${atRoot()}/${ymd()}/i/${s.id}`); } catch (e) {
+        dayLog.i[s.id] = was;
+        render();
+        toast(`ما انحذف (${String((e && e.message) || e)})`, 'err');
+      }
+    }
+
     const pad = scrollPad();
     app.append(
       bar,
@@ -1655,10 +1727,19 @@
         list.append(el('p', { class: 'empty-note' }, 'ما لقينا المبنى. ', el('a', { href: link('call') }, 'اختر المبنى')));
         return;
       }
-      titleEl.textContent = arNum(`النداء — ${scope.title}`);
-      document.title = arNum(`نداء ${scope.title}`);
+      titleEl.textContent = arNum(`${inMode ? 'الحضور' : 'النداء'} — ${scope.title}`);
+      document.title = arNum(`${inMode ? 'حضور' : 'نداء'} ${scope.title}`);
 
-      const all = [...scope.ids].map((id) => ({ id, ...root.students[id], ...stateOf(id) }));
+      // نعيد استعمال الحالات الثلاث نفسها فتشتغل الفلترة والتجميع بلا تفريع:
+      // called = موجود في المبنى، out = خرج، none = لم يصل
+      const stIn = (id) => {
+        const i = dayLog.i[id];
+        const o = dayLog.o[id];
+        if (typeof o === 'number') return { st: 'out', t: i || o, o };
+        if (typeof i === 'number') return { st: 'called', t: i };
+        return { st: 'none' };
+      };
+      const all = [...scope.ids].map((id) => ({ id, ...root.students[id], ...(inMode ? stIn(id) : stateOf(id)) }));
       const nCalled = all.filter((s) => s.st === 'called').length;
       const nOut = all.filter((s) => s.st === 'out').length;
       // الأرقام الثلاثة هي الأزرار: المسؤول في الموقف يشير إلى الرقم الذي يريده
@@ -1674,9 +1755,9 @@
       }, el('span', { class: 'dot ' + dot }), label, ' ', el('b', null, String(n)));
       summary.replaceChildren(
         el('span', { class: 'sum-stats' },
-          stat('called', 'ينتظر', nCalled, 'called'),
+          stat('called', inMode ? 'موجود' : 'ينتظر', nCalled, 'called'),
           stat('out', 'خرج', nOut, 'out'),
-          stat('none', 'الباقي', all.length - nCalled - nOut, 'none')),
+          stat('none', inMode ? 'لم يصل' : 'الباقي', all.length - nCalled - nOut, 'none')),
         filtering() ? el('button', {
           class: 'chip on', type: 'button',
           onclick: () => { filt = 'all'; render(); },
@@ -1707,7 +1788,11 @@
 
       const tile = (s, showB) => {
         const z = s.st === 'called' && s.r ? zoneFor(s.id) : 0;
-        const meta = s.st === 'called' ? `${s.late ? '⚠️ تأخّر' : s.r ? '👪 طلب ولي الأمر' : '⏳ ينتظر'} · ${ago(s.t)}`
+        const meta = inMode
+          ? (s.st === 'called' ? `✓ وصل ${timeFmt.format(s.t)}`
+            : s.st === 'out' ? `خرج ${timeFmt.format(s.o)}`
+            : showB ? `${s.c} · ${bldName(s.b)}` : (nq ? s.c : ''))
+          : s.st === 'called' ? `${s.late ? '⚠️ تأخّر' : s.r ? '👪 طلب ولي الأمر' : '⏳ ينتظر'} · ${ago(s.t)}`
           : s.st === 'out' ? `✓ خرج ${timeFmt.format(s.o)}`
           : showB ? `${s.c} · ${bldName(s.b)}`
           // القائمة المسطّحة وحدها تحتاج اسم الصف؛ المجموعات تحمله في رأسها
@@ -1715,8 +1800,16 @@
         const ava = s.st === 'called' && s.r ? avaFor(s.id) : '';
         const metaEl = () => el('span', { class: 'nt-meta' },
           z ? el('span', { class: 'zone-tag z' + z }, ZONE_TXT[z]) : null, meta);
-        // الطالب المنادى لا يُعاد نداؤه بلمسة على اسمه — الإجراءان صريحان تحته
-        const head = s.st === 'called'
+        // في الحضور: اللمسة تسجّل الوصول، ومن وصل لا يُسجَّل مرتين
+        const head = inMode
+          ? (s.st === 'none'
+            ? el('button', {
+                class: 'nt-main', type: 'button',
+                onclick: () => arrive(s),
+              }, el('span', { class: 'nt-name' }, s.n), metaEl())
+            : el('div', { class: 'nt-main is-called' }, el('span', { class: 'nt-name' }, s.n), metaEl()))
+          // الطالب المنادى لا يُعاد نداؤه بلمسة على اسمه — الإجراءان صريحان تحته
+          : s.st === 'called'
           ? el('div', { class: 'nt-main is-called' },
               ava ? el('img', { class: 'nt-ava', src: ava, alt: 'صورة ولي الأمر', loading: 'lazy' }) : null,
               el('span', { class: 'nt-name' }, s.n), metaEl())
@@ -1729,7 +1822,13 @@
             }, el('span', { class: 'nt-name' }, s.n), metaEl());
         return el('div', { class: 'nt ' + s.st + (s.late ? ' late' : '') + (z ? ' z' + z : '') },
           head,
-          s.st === 'called'
+          inMode
+            ? (s.st === 'called' ? el('div', { class: 'nt-acts' },
+                el('button', {
+                  class: 'nt-cancel wide', type: 'button', 'aria-label': `تراجع عن حضور ${s.n}`,
+                  onclick: () => unarrive(s),
+                }, '✕ غلط')) : null)
+            : s.st === 'called'
             ? el('div', { class: 'nt-acts' },
                 el('button', {
                   class: 'nt-cancel', type: 'button', 'aria-label': `إلغاء نداء ${s.n}`,
@@ -1799,11 +1898,19 @@
     document.addEventListener('pointercancel', endTouch);
     const safeRender = () => { if (touching) { pendingRender = true; return; } render(); };
 
+    // أجهزة البوابة عدة، فكلٌّ يرى ما سجّله الآخر خلال ثوانٍ
+    let logIv = null;
+    if (inMode) {
+      const pull = () => loadDay(true).then(() => safeRender()).catch(() => { /* نعيد بعد قليل */ });
+      pull();
+      logIv = setInterval(pull, 8000);
+    }
     subs.add(safeRender);
     render();
     const iv = setInterval(safeRender, 30000);
     cleanup = () => {
       clearInterval(iv);
+      if (logIv) clearInterval(logIv);
       clearTimeout(touchGuard);
       clearTimeout(searchTimer);
       document.removeEventListener('pointerdown', onDown);
@@ -2266,6 +2373,131 @@
       });
     }
     return rows.sort((a, b) => b.score - a.score);
+  }
+
+  // ---------- من في المدرسة الآن ----------
+  // سؤال واحد: كم طالبًا داخل كل مبنى هذه اللحظة، ومن دخل ومن طلع وبأي دقيقة.
+  function viewLive() {
+    document.body.className = 'page-manage';
+    const body = el('main', { class: 'manage' });
+    const pad = scrollPad();
+    app.append(topbar('من في المدرسة الآن'), localBanner(), body, pad);
+
+    let err = '';
+    let loaded = false;
+    let open = lsGet('km-live-b') || '';
+    const day = ymd();
+
+    async function load() {
+      err = '';
+      try { await loadDay(true); loaded = true; } catch (e) { err = String((e && e.message) || e); }
+      render();
+    }
+
+    const csv = (rows, name) => {
+      const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n')],
+        { type: 'text/csv;charset=utf-8' }));
+      const a = el('a', { href: url, download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+
+    function render() {
+      if (!unlocked()) { body.replaceChildren(pinGate('لوحة الحضور مقفلة', render)); return; }
+      if (err) {
+        body.replaceChildren(el('section', { class: 'card' },
+          el('h2', null, 'ما قدرنا نقرأ السجل'),
+          el('p', { class: 'hint' }, 'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت — الصق firebase-rules.json في Rules وانشرها.'),
+          el('p', { class: 'tc-err' }, arNum(err)),
+          el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
+        return;
+      }
+      if (!ready || !loaded) { body.replaceChildren(el('p', { class: 'empty-note' }, 'جاري التحميل…')); return; }
+
+      const list = students();
+      const stOf = (id) => {
+        const i = dayLog.i[id];
+        const o = dayLog.o[id];
+        if (typeof o === 'number') return { k: 'out', i, o };
+        if (typeof i === 'number') return { k: 'in', i };
+        return { k: 'none' };
+      };
+      const blds = buildings();
+      const rowsOf = (bid) => list.filter((s) => s.b === bid).map((s) => ({ ...s, ...stOf(s.id) }));
+      const tally = (rs) => ({
+        now: rs.filter((r) => r.k === 'in').length,
+        out: rs.filter((r) => r.k === 'out').length,
+        none: rs.filter((r) => r.k === 'none').length,
+        all: rs.length,
+      });
+      const total = tally(list.map((s) => ({ ...stOf(s.id) })));
+
+      const card = (b) => {
+        const rs = rowsOf(b.id);
+        const t = tally(rs);
+        const isOpen = open === b.id;
+        const head = el('button', {
+          class: 'lv-head' + (isOpen ? ' on' : ''), type: 'button',
+          'aria-expanded': String(isOpen),
+          onclick: () => { open = isOpen ? '' : b.id; lsSet('km-live-b', open); render(); },
+        },
+          el('span', { class: 'lv-name' }, b.name, el('small', null, b.desc || '')),
+          el('span', { class: 'lv-now' }, el('b', null, arNum(t.now)), el('small', null, 'الآن')),
+          el('span', { class: 'lv-rest' },
+            arNum(`دخلوا ${t.now + t.out}`), ' · ', arNum(`خرجوا ${t.out}`), ' · ', arNum(`لم يصلوا ${t.none}`)));
+        if (!isOpen) return el('section', { class: 'card lv-card' }, head);
+
+        const sorted = [...rs].sort((a, b2) => (b2.i || 0) - (a.i || 0) || cmpText(a.n, b2.n));
+        return el('section', { class: 'card lv-card' }, head,
+          el('div', { class: 'tbl-wrap' },
+            el('table', { class: 'dash-tbl lv-tbl' },
+              el('thead', null, el('tr', null,
+                ['الطالب', 'الصف', 'دخل', 'خرج', 'الحالة'].map((h) => el('th', null, h)))),
+              el('tbody', null, sorted.map((r) => el('tr', { class: 'lv-' + r.k },
+                el('td', null, r.n),
+                el('td', null, arNum(r.c || '—')),
+                el('td', null, r.i ? timeFmt.format(r.i) : '—'),
+                el('td', null, r.o ? timeFmt.format(r.o) : '—'),
+                el('td', null, r.k === 'in' ? 'في المبنى' : r.k === 'out' ? 'خرج' : 'لم يصل')))))),
+          el('button', {
+            class: 'btn small', type: 'button',
+            onclick: () => csv([['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'الحالة'],
+              ...sorted.map((r) => [r.n, r.c, b.name,
+                r.i ? timeFmt.format(r.i) : '', r.o ? timeFmt.format(r.o) : '',
+                r.k === 'in' ? 'في المبنى' : r.k === 'out' ? 'خرج' : 'لم يصل'])],
+            `حضور-${b.name}-${day}.csv`),
+          }, '⬇️ نزّل هذا المبنى (إكسل)'));
+      };
+
+      body.replaceChildren(
+        el('section', { class: 'card' },
+          el('h2', null, arNum(`${dateFmt.format(new Date(now()))} — ${timeFmt.format(new Date(now()))}`)),
+          el('div', { class: 'dash-nums lv-nums' },
+            el('div', { class: 'dash-n' }, el('b', null, arNum(total.now)), el('small', null, 'في المدرسة الآن')),
+            el('div', { class: 'dash-n' }, el('b', null, arNum(total.out)), el('small', null, 'خرجوا')),
+            el('div', { class: 'dash-n' + (total.none ? ' bad' : '') },
+              el('b', null, arNum(total.none)), el('small', null, 'لم يصلوا'))),
+          el('p', { class: 'hint' }, 'الأوقات من ساعة الخادم لا من ساعة الجهاز. اضغط أي مبنى لتفاصيله.')),
+        // الفرد ضروري: replaceChildren تقبل العقد لا المصفوفات، فتطبع المصفوفة نصًّا
+        ...blds.map(card),
+        el('p', { class: 'hint' },
+          el('button', { class: 'btn small ghost', type: 'button', onclick: load }, '↻ حدّث'),
+          ' ',
+          el('button', {
+            class: 'btn small ghost', type: 'button',
+            onclick: () => csv([['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'الحالة'],
+              ...list.map((s) => { const st = stOf(s.id); return [s.n, s.c, bldName(s.b),
+                st.i ? timeFmt.format(st.i) : '', st.o ? timeFmt.format(st.o) : '',
+                st.k === 'in' ? 'في المبنى' : st.k === 'out' ? 'خرج' : 'لم يصل']; })],
+            `حضور-المدرسة-${day}.csv`),
+          }, '⬇️ نزّل المدرسة كلها')));
+    }
+
+    load();
+    const iv = setInterval(load, 20000);
+    subs.add(render);
+    cleanup = () => { clearInterval(iv); pad.dispose(); };
   }
 
   // ---------- لوحة المتابعة ----------
