@@ -964,3 +964,6 @@ body.page-screen > #app { flex: 1 1 auto; min-height: 0; display: flex; flex-dir
 .lv-tbl tr.lv-none td { color: var(--muted); }
 .lv-tbl tr.lv-none td:last-child { color: var(--wait); font-weight: 700; }
 .lv-card > .btn { margin: 12px 16px 16px; }
+/* من لم يُسجَّل وصوله مخفي عن النداء، والشريط يقول كم هم ويفتحهم */
+.chip.hid { background: var(--wait-bg); border-color: var(--wait-line); color: var(--wait); font-weight: 700; }
+.chip.hid.on { background: var(--wait); color: #fff; }

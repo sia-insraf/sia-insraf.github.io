@@ -16,6 +16,9 @@
           "pin": {
             ".validate": "newData.isString() && newData.val().length <= 12"
           },
+          "pin2": {
+            ".validate": "newData.isString() && newData.val().length <= 12"
+          },
           "inbox": {
             ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 40"
           },
@@ -32,6 +35,9 @@
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1440"
           },
           "h2": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1440"
+          },
+          "bell": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1440"
           },
           "z1": {
@@ -197,8 +203,8 @@
     "at": {
       "$school": {
         ".read": "$school.length >= 20",
-        ".write": "$school.length >= 20 && newData.exists()",
         "$day": {
+          ".write": "$school.length >= 20",
           ".validate": "$day.length === 8",
           "a": {
             "$s": {
@@ -227,6 +233,26 @@
           },
           "$other": {
             ".validate": false
+          }
+        }
+      }
+    },
+    "sy": {
+      "$school": {
+        ".read": "$school.length >= 20",
+        ".write": "$school.length >= 20 && newData.exists()",
+        "$s": {
+          "$day": {
+            ".validate": "$day.length === 8",
+            "i": {
+              ".validate": "newData.isNumber()"
+            },
+            "o": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       }

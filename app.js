@@ -464,6 +464,10 @@
   const badClass = (c) => !c || c.length > 12 || /[.#$[\]/]/.test(c);
   // الرقم السري لصفحة التوزيع — فاضي = بدون قفل
   const adminPin = () => String((root.settings || {}).pin || '').trim();
+  // رقم ثانٍ للوحة «من في المدرسة الآن». لوحة المتابعة مشتركة مع مشرفي المباني،
+  // فمن عنده رقمها كان يفتح سجل الحضور أيضًا. فاضٍ = يرجع لرقم التوزيع.
+  const livePin = () => String((root.settings || {}).pin2 || '').trim() || adminPin();
+  const liveUnlocked = () => { const p = livePin(); return !p || lsGet('km-unlock2') === p; };
   // الجهاز مفتوح إذا حفظ نفس الرقم الحالي، فتغيير الرقم يقفل كل الأجهزة تلقائيًا
   const unlocked = () => { const p = adminPin(); return !p || lsGet('km-unlock') === p; };
 
@@ -612,8 +616,32 @@
     dayLogFor = d;
     return dayLog;
   }
-  const markIn = (id) => writeAt('PUT', `${atRoot()}/${ymd()}/i/${id}`, SV);
-  const markOutAt = (id) => writeAt('PUT', `${atRoot()}/${ymd()}/o/${id}`, SV);
+  // نسخة ثانية مرتّبة بالطالب. البيانات مرتّبة باليوم تجيب «من هنا الآن» بطلب
+  // واحد، لكن «سجل فلان للسنة» كان يحتاج قراءة ١٨٠ عقدة يوم. هذه تجيبه بطلب
+  // واحد وسبعة كيلوبايت. عقدة اليوم تبقى المرجع، و«أعد بناء السجل» يولّد هذه منها.
+  const syRoot = () => `sy/${encodeURIComponent(KEY || 'demo')}`;
+  const markIn = (id) => {
+    const d = ymd();
+    writeAt('PATCH', `${syRoot()}/${id}/${d}`, { i: SV }).catch(() => { /* يُصلحه إعادة البناء */ });
+    return writeAt('PUT', `${atRoot()}/${d}/i/${id}`, SV);
+  };
+  const markOutAt = (id) => {
+    const d = ymd();
+    writeAt('PATCH', `${syRoot()}/${id}/${d}`, { o: SV }).catch(() => { /* يُصلحه إعادة البناء */ });
+    return writeAt('PUT', `${atRoot()}/${d}/o/${id}`, SV);
+  };
+
+  // وقت الجرس بالدقائق من منتصف الليل. من وصل بعده متأخر.
+  const bellMin = () => {
+    const v = Number((root.settings || {}).bell);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const isLate = (t) => {
+    const b = bellMin();
+    if (!b || !t) return false;
+    const d = new Date(t);
+    return d.getHours() * 60 + d.getMinutes() > b;
+  };
 
   function tripWatch() {
     if (!REMOTE) return;
@@ -1645,6 +1673,7 @@
 
     lsSet('km-call-code', code);
     const inMode = modeOf() === MODE_IN;
+    let showAll = false;
     let q = '';
     // 'all' أو حالة واحدة: called ينتظر، out خرج، none لم يُنادَ بعد
     let filt = 'all';
@@ -1747,6 +1776,12 @@
       const all = [...scope.ids].map((id) => ({ id, ...root.students[id], ...(inMode ? stIn(id) : stateOf(id)) }));
       const nCalled = all.filter((s) => s.st === 'called').length;
       const nOut = all.filter((s) => s.st === 'out').length;
+      // من لم يصل الصباح لا يُنادى. لكن حارسان: إن لم يُسجَّل حضورٌ أصلًا
+      // (البوابة ما استعملت التطبيق) نعرض الجميع وإلا فرغت قائمة النداء،
+      // والبحث يلقى الجميع دائمًا حتى لا يضيع من فات تسجيل وصوله.
+      const came = (id) => typeof dayLog.i[id] === 'number';
+      const took = !inMode && all.some((s) => came(s.id));
+      const hidden = took && !showAll ? all.filter((s) => !came(s.id)).length : 0;
       // الأرقام الثلاثة هي الأزرار: المسؤول في الموقف يشير إلى الرقم الذي يريده
       const stat = (k, label, n, dot) => el('button', {
         class: 'sum-b' + (filt === k ? ' on' : ''), type: 'button',
@@ -1766,11 +1801,21 @@
         filtering() ? el('button', {
           class: 'chip on', type: 'button',
           onclick: () => { filt = 'all'; render(); },
-        }, '✕ عرض الكل') : '');
+        }, '✕ عرض الكل') : '',
+        hidden ? el('button', {
+          class: 'chip hid', type: 'button',
+          title: 'من لم يُسجَّل وصوله اليوم مخفي عن النداء',
+          onclick: () => { showAll = true; render(); },
+        }, arNum(`${hidden} ما سُجّل حضورهم — اعرضهم`)) : '',
+        took && showAll ? el('button', {
+          class: 'chip hid on', type: 'button',
+          onclick: () => { showAll = false; render(); },
+        }, '✕ اخف من ما حضر') : '');
 
       const nq = norm(q);
       const rows = all.filter((s) => (filt === 'all' || s.st === filt)
-        && (!nq || norm(s.n).includes(nq) || norm(s.c).includes(nq)));
+        && (!nq || norm(s.n).includes(nq) || norm(s.c).includes(nq))
+        && (!took || showAll || nq || came(s.id) || s.st !== 'none'));
 
       // أزرار الانتقال السريع للصفوف
       const classes = [...new Set(rows.map((s) => s.c))].sort(cmpClass);
@@ -1904,18 +1949,16 @@
     const safeRender = () => { if (touching) { pendingRender = true; return; } render(); };
 
     // أجهزة البوابة عدة، فكلٌّ يرى ما سجّله الآخر خلال ثوانٍ
-    let logIv = null;
-    if (inMode) {
-      const pull = () => loadDay(true).then(() => safeRender()).catch(() => { /* نعيد بعد قليل */ });
-      pull();
-      logIv = setInterval(pull, 8000);
-    }
+    // الوضعان يحتاجانه: الحضور ليكتب فيه، والانصراف ليعرف من حضر اليوم
+    const pull = () => loadDay(true).then(() => safeRender()).catch(() => { /* نعيد بعد قليل */ });
+    pull();
+    const logIv = setInterval(pull, 8000);
     subs.add(safeRender);
     render();
     const iv = setInterval(safeRender, 30000);
     cleanup = () => {
       clearInterval(iv);
-      if (logIv) clearInterval(logIv);
+      clearInterval(logIv);
       clearTimeout(touchGuard);
       clearTimeout(searchTimer);
       document.removeEventListener('pointerdown', onDown);
@@ -2312,7 +2355,9 @@
   // جديدة بعد كل رجوع. وهي الآن تخدم التوزيع ولوحة المتابعة معًا.
   let pinTries = 0;
   let pinLockedUntil = 0;
-  function pinGate(title, onOk) {
+  function pinGate(title, onOk, opt) {
+    const want = (opt && opt.pin) || adminPin();
+    const slot = (opt && opt.slot) || 'km-unlock';
     const inp = el('input', {
       type: 'password', inputmode: 'numeric', autocomplete: 'off', class: 'code-input',
       placeholder: '••••', 'aria-label': 'الرقم السري',
@@ -2324,8 +2369,8 @@
         err.textContent = arNum(`محاولات كثيرة — انتظر ${Math.ceil((pinLockedUntil - Date.now()) / 1000)} ثانية`);
         return;
       }
-      if (arDigits(inp.value).trim() === adminPin()) {
-        lsSet('km-unlock', adminPin());
+      if (arDigits(inp.value).trim() === want) {
+        lsSet(slot, want);
         lsSet('km-admin', '1');
         pinTries = 0;
         onOk();
@@ -2393,6 +2438,46 @@
     let open = lsGet('km-live-b') || '';
     const day = ymd();
 
+    // سجل السنة: طالب واحد، طلب واحد
+    let yrId = '';
+    let yrName = '';
+    let yr = null;
+    let yrBusy = false;
+    async function loadYear(id, name) {
+      yrId = id; yrName = name; yr = null; yrBusy = true;
+      render();
+      try { yr = (await readAt(`${syRoot()}/${id}`)) || {}; } catch (e) { yr = null; err = String((e && e.message) || e); }
+      yrBusy = false;
+      render();
+    }
+
+    // إعادة البناء من عُقَد الأيام: عقدة اليوم هي المرجع، وهذه نسخة مشتقّة
+    // قد تتخلّف لو انقطعت الشبكة بين الكتابتين
+    async function rebuild(btn) {
+      if (!confirm('نعيد بناء سجل السنة من سجلات الأيام؟ قد يأخذ دقيقة.')) return;
+      btn.disabled = true;
+      const was = btn.textContent;
+      try {
+        const all = await readAt(atRoot());
+        const days = Object.keys(all || {}).sort();
+        const patch = {};
+        let n = 0;
+        for (const d of days) {
+          const v = all[d] || {};
+          for (const [id, t] of Object.entries(v.i || {})) { patch[`${id}/${d}/i`] = t; n++; }
+          for (const [id, t] of Object.entries(v.o || {})) { patch[`${id}/${d}/o`] = t; }
+        }
+        btn.textContent = arNum(`جاري الكتابة… ${n} يومًا`);
+        if (Object.keys(patch).length) await writeAt('PATCH', syRoot(), patch);
+        toast(arNum(`أُعيد بناء السجل من ${days.length} يومًا`), 'ok');
+        if (yrId) await loadYear(yrId, yrName);
+      } catch (e) {
+        toast(`ما انبنى السجل (${String((e && e.message) || e)})`, 'err');
+      }
+      btn.disabled = false;
+      btn.textContent = was;
+    }
+
     async function load() {
       err = '';
       try { await loadDay(true); loaded = true; } catch (e) { err = String((e && e.message) || e); }
@@ -2409,7 +2494,11 @@
     };
 
     function render() {
-      if (!unlocked()) { body.replaceChildren(pinGate('لوحة الحضور مقفلة', render)); return; }
+      if (!liveUnlocked()) {
+        body.replaceChildren(pinGate('سجل الحضور مقفل — خاص بالإدارة', render,
+          { pin: livePin(), slot: 'km-unlock2' }));
+        return;
+      }
       if (err) {
         body.replaceChildren(el('section', { class: 'card' },
           el('h2', null, 'ما قدرنا نقرأ السجل'),
@@ -2475,6 +2564,74 @@
           }, '⬇️ نزّل هذا المبنى (إكسل)'));
       };
 
+      // ---- سجل طالب للسنة ----
+      function yearCard(all) {
+        const sel = el('input', {
+          class: 'cls-in', list: 'yrlist', placeholder: 'اكتب اسم الطالب…',
+          'aria-label': 'الطالب', value: yrName,
+        });
+        const dl = el('datalist', { id: 'yrlist' },
+          all.map((x) => el('option', { value: x.n }, arNum(x.c || ''))));
+        const pick = () => {
+          const v = norm(sel.value);
+          const hit = all.find((x) => norm(x.n) === v) || all.find((x) => norm(x.n).includes(v) && v.length > 2);
+          if (!hit) { toast('ما لقينا الطالب', 'err'); return; }
+          loadYear(hit.id, hit.n);
+        };
+        sel.addEventListener('change', pick);
+
+        const head = el('div', { class: 'inline wrap' }, sel, dl,
+          el('button', { class: 'btn primary', type: 'button', onclick: pick }, 'اعرض السنة'),
+          el('button', {
+            class: 'btn small ghost', type: 'button',
+            title: 'يولّد السجل من سجلات الأيام — استعمله لو بان نقص',
+            onclick: (e) => rebuild(e.target),
+          }, '↻ أعد بناء السجل'));
+
+        if (!yrId) {
+          return el('section', { class: 'card' }, el('h2', null, 'سجل طالب للسنة'),
+            el('p', { class: 'hint' }, 'كل يوم دراسي: متى دخل ومتى طلع. والمتأخر يُحسب من وقت الجرس.'), head);
+        }
+        if (yrBusy || !yr) {
+          return el('section', { class: 'card' }, el('h2', null, arNum(`سجل ${yrName}`)), head,
+            el('p', { class: 'empty-note' }, yrBusy ? 'جاري التحميل…' : 'ما فيه سجل لهذا الطالب بعد.'));
+        }
+        const days = Object.keys(yr).sort().reverse();
+        const late = days.filter((d) => isLate(yr[d] && yr[d].i)).length;
+        const bell = bellMin();
+        return el('section', { class: 'card' },
+          el('h2', null, arNum(`سجل ${yrName}`)),
+          head,
+          el('div', { class: 'dash-nums lv-nums' },
+            el('div', { class: 'dash-n' }, el('b', null, arNum(days.length)), el('small', null, 'يوم حضور')),
+            el('div', { class: 'dash-n' + (late ? ' bad' : '') },
+              el('b', null, arNum(late)), el('small', null, bell ? `تأخّر بعد ${hhmm(bell)}` : 'التأخر — اضبط الجرس')),
+            el('div', { class: 'dash-n' },
+              el('b', null, arNum(days.filter((d) => !(yr[d] && yr[d].o)).length)),
+              el('small', null, 'بلا وقت خروج'))),
+          el('div', { class: 'tbl-wrap' },
+            el('table', { class: 'dash-tbl lv-tbl' },
+              el('thead', null, el('tr', null, ['اليوم', 'دخل', 'خرج', 'المدة'].map((h) => el('th', null, h)))),
+              el('tbody', null, days.map((d) => {
+                const v = yr[d] || {};
+                const lateD = isLate(v.i);
+                const mins = v.i && v.o ? Math.round((v.o - v.i) / 60000) : null;
+                return el('tr', { class: lateD ? 'lv-none' : '' },
+                  el('td', null, arNum(`${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`)),
+                  el('td', null, v.i ? timeFmt.format(v.i) + (lateD ? ' ⚠️' : '') : '—'),
+                  el('td', null, v.o ? timeFmt.format(v.o) : '—'),
+                  el('td', null, mins == null ? '—' : arNum(`${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`)));
+              })))),
+          el('button', {
+            class: 'btn small', type: 'button',
+            onclick: () => csv([['اليوم', 'دخل', 'خرج', 'متأخر'],
+              ...days.slice().reverse().map((d) => { const v = yr[d] || {};
+                return [`${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`,
+                  v.i ? timeFmt.format(v.i) : '', v.o ? timeFmt.format(v.o) : '', isLate(v.i) ? 'نعم' : ''];
+              })], `سجل-${yrName}-${day}.csv`),
+          }, '⬇️ نزّل سنة هذا الطالب (إكسل)'));
+      }
+
       body.replaceChildren(
         el('section', { class: 'card' },
           el('h2', null, arNum(`${dateFmt.format(new Date(now()))} — ${timeFmt.format(new Date(now()))}`)),
@@ -2486,6 +2643,7 @@
           el('p', { class: 'hint' }, 'الأوقات من ساعة الخادم لا من ساعة الجهاز. اضغط أي مبنى لتفاصيله.')),
         // الفرد ضروري: replaceChildren تقبل العقد لا المصفوفات، فتطبع المصفوفة نصًّا
         ...blds.map(card),
+        yearCard(list),
         el('p', { class: 'hint' },
           el('button', { class: 'btn small ghost', type: 'button', onclick: load }, '↻ حدّث'),
           ' ',
@@ -2762,9 +2920,9 @@
       render();
       try {
         await award(due.map((s) => ({ sid: s.id, k: 'a', p: PTS.a, was: got(s.id, 'a'), total: total(s.id) })));
-        const mark = { [`${today}/d/${want}`]: SV };
-        for (const s of due) mark[`${today}/p/${s.id}`] = true;
-        await writeAt('PATCH', atRoot(), mark);
+        const mark = { [`d/${want}`]: SV };
+        for (const s of due) mark[`p/${s.id}`] = true;
+        await writeAt('PATCH', `${atRoot()}/${today}`, mark);
         for (const s of due) {
           nodeSet(st.week, `${s.id}/a`, got(s.id, 'a') + PTS.a);
           st.tot[s.id] = total(s.id) + PTS.a;
@@ -3162,7 +3320,8 @@ ${parentLink(s.p, s.n)}
 ${openLink}
 افتحه وأضف ولدك برقمه المدني مرة وحدة، وبعدها اضغط الزر وأنت قريب من المدرسة فينزل اسمه على شاشة مبناه.`;
       const timeIn = (key, val) => el('input', {
-        type: 'time', class: 'num', value: hhmm(val), 'aria-label': key === 'h1' ? 'من' : 'إلى',
+        type: 'time', class: 'num', value: hhmm(val),
+        'aria-label': key === 'h1' ? 'من' : key === 'bell' ? 'جرس الصباح' : 'إلى',
         onchange: (e) => {
           const m = /^(\d{1,2}):(\d{2})$/.exec(e.target.value || '');
           if (!m) return;
@@ -3232,6 +3391,9 @@ ${openLink}
               }),
               el('span', null, 'متر'))),
           el('p', { class: 'hint' }, 'الأصغر يغلب: من دخل «نزّلوه» لا يُحسب في «استعدوا».')),
+        el('div', { class: 'inline wrap' },
+          el('span', null, 'جرس الصباح'), timeIn('bell', typeof s.bell === 'number' ? s.bell : 7 * 60 + 30),
+          el('span', { class: 'muted' }, '(من وصل بعده يُحسب متأخرًا في سجل السنة)')),
         el('div', { class: 'inline wrap' },
           el('span', null, 'الطلبات تُقبل من'), timeIn('h1', typeof s.h1 === 'number' ? s.h1 : 11 * 60),
           el('span', null, 'إلى'), timeIn('h2', typeof s.h2 === 'number' ? s.h2 : 15 * 60),
@@ -3585,6 +3747,22 @@ ${openLink}
         lsSet('km-unlock', v || null); // نبقي هذا الجهاز مفتوحًا
         toast(v ? 'تم حفظ الرقم السري' : 'تم إلغاء الرقم السري', 'ok');
       };
+      // رقم ثانٍ لسجل الحضور: لوحة المتابعة تُعطى لمشرفي المباني، ومن عنده
+      // رقمها كان يفتح سجل من دخل ومن طلع أيضًا
+      const cur2 = String((root.settings || {}).pin2 || '').trim();
+      const inp2 = el('input', {
+        value: cur2, inputmode: 'numeric', dir: 'ltr', class: 'num',
+        'aria-label': 'رقم سجل الحضور', placeholder: 'نفس رقم التوزيع', autocomplete: 'off',
+      });
+      const save2 = () => {
+        const v = arDigits(inp2.value).replace(/\s/g, '');
+        if (v && !/^\d{4,8}$/.test(v)) { toast('الرقم لازم يكون من 4 إلى 8 أرقام', 'err'); inp2.select(); return; }
+        if (v === cur2) { toast('ما فيه تغيير'); return; }
+        write('PATCH', 'settings', { pin2: v });
+        lsSet('km-unlock2', v || null);
+        toast(v ? 'سجل الحضور صار له رقمه الخاص' : 'سجل الحضور رجع لرقم التوزيع', 'ok');
+      };
+
       return el('section', { class: 'card' },
         el('h2', null, '🔒 الرقم السري لصفحة التوزيع'),
         el('p', { class: 'hint' }, cur
@@ -3598,7 +3776,14 @@ ${openLink}
             onclick: () => { inp.value = ''; save(); },
           }, 'إلغاء الرقم') : null),
         cur ? el('p', { class: 'hint' }, '⚠️ اكتبه عندك في مكان آمن — إذا نسيته ما فيه طريقة تسترجعه إلا من قاعدة البيانات مباشرة.') : null,
-        el('p', { class: 'hint' }, 'تغيير الرقم يقفل كل الأجهزة الثانية تلقائيًا.'));
+        el('p', { class: 'hint' }, 'تغيير الرقم يقفل كل الأجهزة الثانية تلقائيًا.'),
+        el('div', { class: 'sub' },
+          el('div', { class: 'sub-body' },
+            el('p', { class: 'hint' },
+              '🔒 سجل الحضور — من في المدرسة الآن وسجل السنة. لوحة المتابعة تُعطى لمشرفي '
+              + 'المباني، فحط له رقمًا مختلفًا ليبقى عندك وحدك. فاضٍ = نفس رقم التوزيع.'),
+            el('div', { class: 'inline wrap' },
+              inp2, el('button', { class: 'btn', type: 'button', onclick: save2 }, 'حفظ')))));
     }
 
     // رمز قديم (G5A) إلى الصيغة المعتمدة (BG5A). الفئة من الرمز، وإلا من المبنى.
