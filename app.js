@@ -1388,7 +1388,7 @@
         onclick: () => { setMode(m); render(); },
       }, el('strong', null, label), el('small', null, hint));
       body.append(el('div', { class: 'mode-pick', role: 'group', 'aria-label': 'الفترة' },
-        modeBtn(MODE_IN, 'الحضور', 'تسجيل من وصل الصباح'),
+        modeBtn(MODE_IN, 'الحضور', 'تسجيل من وصل في أي وقت'),
         modeBtn(MODE_OUT, 'الانصراف', 'نداء الطلبة للخروج')));
 
       const inMode = mode === MODE_IN;
