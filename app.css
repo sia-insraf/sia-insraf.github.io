@@ -528,6 +528,15 @@ body.page-screen > #app { flex: 1 1 auto; min-height: 0; display: flex; flex-dir
 }
 /* متى ضاق عمود المنتظرين (ما أحد ينتظر) كان النص يلتفّ تاركًا النقطة وحدها
    في سطر فوقه. النقطة تلازم نصّها، والالتفاف يصير داخل النص */
+/* ما دام ما فيه منتظر، القائمة تاخذ الشاشة كلها: اللوح الفاضي كان يأكل ثلثها
+   طول الصباح ليقول «لا يوجد أحد بانتظار الخروج» */
+.scr-body.solo { grid-template-columns: 1fr; }
+.scr-body.solo .called-panel { display: none; }
+/* الشاشة كلها للقائمة: أعمدة أعرض وأقل فتملأ الطول بصفوف أكثر، وخط أكبر
+   لأن المسافة التي كان يأخذها اللوح صارت لها */
+.scr-body.solo .roster { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22vw), 1fr)); }
+.scr-body.solo .pill { font-size: 1.4vw; padding: .3vw .85vw; }
+.scr-body.solo .rgroup h3 { font-size: 1.25vw; }
 .called-panel h2 { flex-wrap: nowrap; align-items: flex-start; }
 .called-panel h2 .dot { margin-top: .5em; }
 .called-panel h2 > :last-child { min-width: 0; }

@@ -2033,12 +2033,13 @@
     const cardsWrap = el('div', { class: 'grid' });
     const calledEmpty = el('div', { class: 'called-empty' }, el('p', null, 'لا يوجد أحد بانتظار الخروج'));
     const roster = el('div', { class: 'roster' });
+    const rosterTitle = el('span', null, 'كل الطلبة');
     const body = el('main', { class: 'scr-body' },
       el('section', { class: 'panel called-panel' },
         el('h2', null, el('span', { class: 'dot called' }), 'وصل ولي الأمر — بانتظار الخروج'),
         cardsWrap, calledEmpty),
       el('section', { class: 'panel roster-panel' },
-        el('h2', null, 'كل الطلبة',
+        el('h2', null, rosterTitle,
           el('span', { class: 'legend' },
             el('span', null, el('span', { class: 'dot none' }), 'لم يُنادَ'),
             el('span', null, el('span', { class: 'dot called' }), 'ينتظر'),
@@ -2187,8 +2188,10 @@
       // وإن لم يُسجَّل حضورٌ أصلًا نعرض الجميع، وإلا فرغت شاشة التلفزيون.
       // ومن نودي يبقى ظاهرًا مهما كان، فالنداء نفسه دليل وجوده.
       const camed = (id) => typeof dayLog.i[id] === 'number';
-      const list = full.some((s) => camed(s.id))
-        ? full.filter((s) => camed(s.id) || s.st !== 'none') : full;
+      const took = full.some((s) => camed(s.id));
+      const list = took ? full.filter((s) => camed(s.id) || s.st !== 'none') : full;
+      // لا نسمّيها «الحاضرين» إلا إذا كانت كذلك فعلًا
+      rosterTitle.textContent = took ? 'الحاضرين' : 'كل الطلبة';
       const called = list.filter((s) => s.st === 'called').sort((a, b) => b.t - a.t);
       const nOut = list.filter((s) => s.st === 'out').length;
       const multiB = new Set(list.map((s) => s.b)).size > 1;
@@ -2238,6 +2241,8 @@
       // فراغًا بنفسجيًا بينما تزدحم القائمة، وعشرون منتظرًا يحتاجون المساحة كلها
       const split = n === 0 ? 0.5 : n <= 2 ? 0.85 : n <= 4 ? 1.15 : n <= 8 ? 1.5 : 2;
       body.style.setProperty('--split', split + 'fr');
+      // اللوح الفاضي كان يأخذ ثلث الشاشة طول الصباح ليقول «لا يوجد أحد»
+      body.classList.toggle('solo', n === 0);
       // الأعمدة تتبع العدد، لكن الأسماء الطويلة (عبدالمحسن، عبدالوهاب) تحتاج
       // عمودًا أعرض وإلا انكسرت بنص الكلمة — والبقية يعرضها التدوير
       const maxWord = called.reduce((m, s) => Math.max(m, longestWord(s.n)), 0);
