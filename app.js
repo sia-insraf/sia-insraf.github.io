@@ -297,7 +297,7 @@
       // رقم الخطأ يفرّق بين شبكة مقطوعة وقاعدة ترفض الكتابة — بدونه نحن عميان
       const code = String((err && err.message) || '');
       const why = /^\d{3}/.test(code) ? ` (${code})` : '';
-      toast(`ما انحفظ${why} — تأكد من الإنترنت`, 'err', { label: 'أعد المحاولة', fn: () => write(method, path, data) });
+      toast(`لم يُحفظ${why} — تأكّد من الاتصال`, 'err', { label: 'أعد المحاولة', fn: () => write(method, path, data) });
       return false;
     } finally {
       clearTimeout(timer);
@@ -1060,7 +1060,7 @@
     if (REMOTE) return '';
     return el('div', { class: 'banner' },
       el('strong', null, 'وضع تجريبي: '),
-      DB ? 'افتح رابط المدرسة (فيه الرمز) عشان تتزامن الأجهزة.'
+      DB ? 'افتح رابط المدرسة (فيه الرمز) لتتزامن الأجهزة.'
          : 'البيانات على هذا الجهاز فقط. لربط الجوال بالتلفزيونات أضف رابط Firebase في config.js.');
   }
 
@@ -1101,7 +1101,7 @@
         return;
       }
       const scope = ready ? resolveCode(v) : true;
-      if (!scope) { err.textContent = 'ما لقينا مبنى أو صف بهذا الرمز'; input.select(); return; }
+      if (!scope) { err.textContent = 'لم نجد مبنًى أو صفًّا بهذا الرمز'; input.select(); return; }
       // رقم يصلح للمبنى وللمرحلة معًا: نسأل بدل أن نفتح الخطأ بصمت
       if (scope !== true && scope.ambiguous) {
         err.textContent = '';
@@ -1289,23 +1289,23 @@
           if (e) e.preventDefault();
           const raw = paste.value.trim();
           const m = raw.match(/[?#&]k=([^&\s]+)/) || raw.match(/^([a-z0-9]{20,})$/i);
-          if (!m) { perr.textContent = 'ما لقينا رمز المدرسة في هذا النص — الصق الرابط كامل.'; paste.select(); return; }
+          if (!m) { perr.textContent = 'لم نجد رمز المدرسة في هذا النص — الصق الرابط كاملًا.'; paste.select(); return; }
           lsSet('km-key', m[1]);
           location.hash = '#k=' + m[1];
           location.reload();
         };
         body.append(el('form', { class: 'card setup', onsubmit: useKey },
-          el('h2', null, 'وين رمز المدرسة؟'),
+          el('h2', null, 'أين رمز المدرسة؟'),
           el('p', null, 'هذي الصفحة فتحت بدون رمز المدرسة، فما نقدر نعرض الأسماء. الصق رابط المدرسة الكامل (اللي فيه ‎#k=‎) وبيرجع كل شي.'),
           el('div', { class: 'code-row' }, paste, el('button', { class: 'btn primary', type: 'submit' }, 'دخول')),
           perr,
           el('details', { class: 'danger-zone' },
             el('summary', null, 'أنا مدرسة جديدة وما عندي رمز'),
-            el('p', { class: 'hint' }, '⚠️ هذا ينشئ مدرسة فاضية برمز جديد. إذا مدرستك مسجّلة أصلًا فلا تضغط — استخدم رابطك القديم، وإلا بتشوف قائمة فاضية وتظن إن البيانات ضاعت.'),
+            el('p', { class: 'hint' }, '⚠️ هذا يُنشئ مدرسة فارغة برمز جديد. إن كانت مدرستك مسجّلة أصلًا فلا تضغط — استخدم رابطك السابق، وإلا ظهرت لك قائمة فارغة فتظن أن البيانات ضاعت.'),
             el('button', {
               class: 'btn ghost danger', type: 'button',
               onclick: () => {
-                if (!confirm('إنشاء مدرسة جديدة فاضية؟ إذا عندك رابط مدرسة قديم استخدمه بدل هذا.')) return;
+                if (!confirm('إنشاء مدرسة جديدة فارغة؟ إن كان لديك رابط مدرسة سابق فاستخدمه بدلًا من هذا.')) return;
                 const k = newKey();
                 lsSet('km-key', k);
                 location.hash = '#k=' + k + '&v=manage';
@@ -1329,7 +1329,7 @@
           el('button', {
             class: 'btn', type: 'button',
             onclick: () => { autoAt = -1; render(); },
-          }, 'إلغاء — أبي أختار غيرها')));
+          }, 'إلغاء — أريد اختيار غيرها')));
       } else if (t) {
         body.append(el('section', { class: 'card' },
           el('p', { class: 'hint' }, 'هذا الجهاز مثبّت على:'),
@@ -1362,7 +1362,7 @@
               el('span', { class: 'code-tag' }, 'الرمز: ', el('b', null, b.code || '—'))),
             el('div', { class: 'b-actions' },
               el('a', { class: 'btn small primary', href: link('call', { code: b.code || b.name, m: mode }) },
-                inMode ? '✅ تسجيل الحضور' : '📣 النداء'),
+                inMode ? '✅ الحضور' : '📣 النداء'),
               el('a', { class: 'btn small', href: link('screen', { code: b.code || b.name }) }, '🖥️ الشاشة')),
             safeUrl(b.map) ? el('a', { class: 'map-link', href: safeUrl(b.map), target: '_blank', rel: 'noopener' }, '📍 ', b.addr || 'الموقع') : null))),
         el('a', { class: 'tile tile-call', href: link('call', { m: mode }) },
@@ -1370,7 +1370,7 @@
           el('span', null,
             el('strong', null, inMode ? 'الحضور — البوابة' : 'النداء — المواقف'),
             el('small', null, inMode
-              ? 'اضغط على اسم الطالب أول ما يصل، فيُسجَّل وقت دخوله'
+              ? 'اضغط على اسم الطالب فور وصوله، فيُسجَّل وقت دخوله'
               : 'للمسؤول عند كل مبنى: اضغط على اسم الطالب فيظهر على شاشة المبنى'))),
         isAdmin() ? el('a', { class: 'tile', href: link('live') },
           el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, '👥'),
@@ -1493,7 +1493,7 @@
           URL.revokeObjectURL(img.src);
           res(c.toDataURL('image/jpeg', 0.7));
         };
-        img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error('ما قدرنا نقرأ الصورة')); };
+        img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error('تعذّرت قراءة الصورة')); };
         img.src = URL.createObjectURL(file);
       });
     }
@@ -1514,7 +1514,7 @@
           }
           toast('انحفظت صورتك', 'ok');
         } catch (err) {
-          toast(String((err && err.message) || 'ما انحفظت الصورة'), 'err');
+          toast(String((err && err.message) || 'لم تُحفظ الصورة'), 'err');
         }
       },
     });
@@ -1557,7 +1557,7 @@
     async function addKid() {
       const raw = arDigits(idIn.value).replace(/\D/g, '');
       if (raw.length < 8) { idMsg.className = 'pr-idmsg bad'; idMsg.textContent = 'اكتب الرقم المدني كاملًا.'; return; }
-      if (!pub || !pub.s) { idMsg.className = 'pr-idmsg bad'; idMsg.textContent = 'ما قدرنا نتصل بالمدرسة — جرّب بعد شوي.'; return; }
+      if (!pub || !pub.s) { idMsg.className = 'pr-idmsg bad'; idMsg.textContent = 'تعذّر الاتصال بالمدرسة — أعد المحاولة بعد قليل.'; return; }
       addBtn.disabled = true;
       idMsg.className = 'pr-idmsg';
       idMsg.textContent = 'نتأكد…';
@@ -1568,7 +1568,7 @@
         const v = r.ok ? await r.json() : null;
         if (!v) {
           idMsg.className = 'pr-idmsg bad';
-          idMsg.textContent = 'ما لقينا طالبًا بهذا الرقم المدني. تأكد منه، أو كلّم المدرسة.';
+          idMsg.textContent = 'لم نجد طالبًا بهذا الرقم المدني. تأكّد منه، أو راجع المدرسة.';
           return;
         }
         const n = (v && v.n) || '';
@@ -1721,7 +1721,7 @@
       const rad = (pub && pub.r) || 1000;
       // الموقع إرشادي لا شرط: جهاز ما ضبط موقعه أو موقف مغطّى ما يوقف ولي أمر واقف عند البوابة
       if (d != null && d > rad
-        && !confirm(arNum(`أنت على بعد ${fmtDist(d)} عن المدرسة. تبي ترسل الطلب الحين؟`))) {
+        && !confirm(arNum(`أنت على بعد ${fmtDist(d)} عن المدرسة. هل ترسل الطلب الآن؟`))) {
         busy = false; render(); return;
       }
       try {
@@ -1850,7 +1850,7 @@
       pinBtn.classList.toggle('on', on);
       pinBtn.title = on
         ? 'الرابط الرئيسي يفتح نداء هذا المبنى على هذا الجهاز — اضغط للإلغاء'
-        : 'خلّي الرابط الرئيسي يفتح نداء هذا المبنى مباشرة على هذا الجهاز';
+        : 'اجعل الرابط الرئيسي يفتح نداء هذا المبنى مباشرة على هذا الجهاز';
     };
     pinBtn.addEventListener('click', () => {
       if (isPinned()) { setHomeTarget(null); toast('تم إلغاء التثبيت', 'ok'); }
@@ -1874,7 +1874,7 @@
       try { await markIn(s.id); } catch (e) {
         delete dayLog.i[s.id];
         render();
-        toast(`ما انحفظ (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُحفظ (${String((e && e.message) || e)})`, 'err');
       }
     }
     async function unarrive(s) {
@@ -1884,7 +1884,7 @@
       try { await writeAt('DELETE', `${atRoot()}/${ymd()}/i/${s.id}`); } catch (e) {
         dayLog.i[s.id] = was;
         render();
-        toast(`ما انحذف (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُحذف (${String((e && e.message) || e)})`, 'err');
       }
     }
 
@@ -1900,7 +1900,7 @@
       if (!ready) { list.append(el('p', { class: 'empty-note' }, 'جاري التحميل…')); return; }
       const scope = resolveScope(code);
       if (!scope) {
-        list.append(el('p', { class: 'empty-note' }, 'ما لقينا المبنى. ', el('a', { href: link('call') }, 'اختر المبنى')));
+        list.append(el('p', { class: 'empty-note' }, 'لم نجد المبنى. ', el('a', { href: link('call') }, 'اختر المبنى')));
         return;
       }
       titleEl.textContent = arNum(`${inMode ? 'الحضور' : 'النداء'} — ${scope.title}`);
@@ -2043,10 +2043,10 @@
 
       if (!rows.length) {
         list.append(el('p', { class: 'empty-note' },
-          filt === 'called' ? 'ما فيه أحد ينتظر الحين.'
+          filt === 'called' ? 'لا أحد ينتظر الآن.'
             : filt === 'none' ? '✓ ما بقي أحد — كل الطلبة نودوا.'
             : filt === 'out' ? 'ما خرج أحد بعد.'
-            : others.length ? 'ما فيه نتائج في هذا المبنى.' : 'ما فيه نتائج.'));
+            : others.length ? 'لا نتائج في هذا المبنى.' : 'لا نتائج.'));
         elsewhere();
         return;
       }
@@ -2191,7 +2191,7 @@
         roster));
     const notFound = el('div', { class: 'scr-msg', hidden: true },
       el('img', { src: 'assets/icon-192.png', alt: '' }),
-      el('p', null, 'ما لقينا مبنى أو صف بالرمز: ', el('b', null, code)),
+      el('p', null, 'لم نجد مبنًى أو صفًّا بالرمز: ', el('b', null, code)),
       el('a', { class: 'btn primary big', href: link('home') }, 'رجوع وإدخال رمز ثاني'));
 
     let wakeLock = null;
@@ -2236,7 +2236,7 @@
       pinBtn.classList.toggle('on', on);
       pinBtn.title = on
         ? 'هذا الجهاز يفتح هذه الشاشة مباشرة — اضغط للإلغاء'
-        : 'خلّي الرابط الرئيسي يفتح هذه الشاشة مباشرة على هذا الجهاز';
+        : 'اجعل الرابط الرئيسي يفتح هذه الشاشة مباشرة على هذا الجهاز';
     };
     pinBtn.addEventListener('click', () => {
       if (pinned()) { setHomeTarget(null); toast('تم إلغاء التثبيت', 'ok'); }
@@ -2438,7 +2438,7 @@
         const rosterTop = roster.scrollTop;
         if (!list.length) {
           roster.replaceChildren(el('div', { class: 'called-empty' },
-            el('p', null, inMode ? 'ما وصل أحد بعد' : 'ما فيه طلبة في هذا المبنى')));
+            el('p', null, inMode ? 'ما وصل أحد بعد' : 'لا طلبة في هذا المبنى')));
         } else roster.replaceChildren(...keys.map((g) => {
           const items = groups.get(g);
           const outN = items.filter((s) => s.st === 'out').length;
@@ -2753,7 +2753,7 @@
       if (busy || !ready) { body.replaceChildren(el('p', { class: 'empty-note' }, 'جاري قراءة سجل السنة…')); return; }
       if (err) {
         body.replaceChildren(el('section', { class: 'card' },
-          el('h2', null, 'ما قدرنا نقرأ السجل'),
+          el('h2', null, 'تعذّرت قراءة السجل'),
           el('p', { class: 'hint' }, 'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت — الصق firebase-rules.json وانشرها.'),
           el('p', { class: 'tc-err' }, arNum(err)),
           el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
@@ -2940,7 +2940,7 @@
         toast(arNum(`أُعيد بناء السجل من ${days.length} يومًا`), 'ok');
         if (yrId) await loadYear(yrId, yrName);
       } catch (e) {
-        toast(`ما انبنى السجل (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُبنَ السجل (${String((e && e.message) || e)})`, 'err');
       }
       btn.disabled = false;
       btn.textContent = was;
@@ -2961,7 +2961,7 @@
       }
       if (err) {
         body.replaceChildren(el('section', { class: 'card' },
-          el('h2', null, 'ما قدرنا نقرأ السجل'),
+          el('h2', null, 'تعذّرت قراءة السجل'),
           el('p', { class: 'hint' }, 'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت — الصق firebase-rules.json في Rules وانشرها.'),
           el('p', { class: 'tc-err' }, arNum(err)),
           el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
@@ -3079,7 +3079,7 @@
         const pick = () => {
           const v = norm(sel.value);
           const hit = all.find((x) => norm(x.n) === v) || all.find((x) => norm(x.n).includes(v) && v.length > 2);
-          if (!hit) { toast('ما لقينا الطالب', 'err'); return; }
+          if (!hit) { toast('لم نجد الطالب', 'err'); return; }
           loadYear(hit.id, hit.n);
         };
         sel.addEventListener('change', pick);
@@ -3094,11 +3094,11 @@
 
         if (!yrId) {
           return el('section', { class: 'card' }, el('h2', null, 'سجل طالب للسنة'),
-            el('p', { class: 'hint' }, 'كل يوم دراسي: متى دخل ومتى طلع. والمتأخر يُحسب من وقت الجرس.'), head);
+            el('p', { class: 'hint' }, 'كل يوم دراسي: متى دخل ومتى خرج. والتأخر يُحسب من وقت الجرس.'), head);
         }
         if (yrBusy || !yr) {
           return el('section', { class: 'card' }, el('h2', null, arNum(`سجل ${yrName}`)), head,
-            el('p', { class: 'empty-note' }, yrBusy ? 'جاري التحميل…' : 'ما فيه سجل لهذا الطالب بعد.'));
+            el('p', { class: 'empty-note' }, yrBusy ? 'جاري التحميل…' : 'لا سجل لهذا الطالب بعد.'));
         }
         const days = Object.keys(yr).sort().reverse();
         const late = days.filter((d) => isLate(yr[d] && yr[d].i)).length;
@@ -3244,7 +3244,7 @@
       if (!unlocked()) { body.replaceChildren(pinGate('لوحة المتابعة مقفلة', render)); return; }
       if (err) {
         body.replaceChildren(el('section', { class: 'card' },
-          el('h2', null, 'ما قدرنا نقرأ البيانات'),
+          el('h2', null, 'تعذّرت قراءة البيانات'),
           el('p', { class: 'hint' }, 'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت — الصق firebase-rules.json في Rules وانشرها.'),
           el('p', { class: 'tc-err' }, arNum(err)),
           el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
@@ -3338,7 +3338,7 @@
             el('h3', null, x.b.name),
             el('ol', { class: 'dash-top' }, x.top.map((s) => el('li', null,
               el('span', null, s.n), el('b', null, arNum(s.t)))))))
-            : el('p', { class: 'hint' }, 'ما فيه نقاط بعد.')),
+            : el('p', { class: 'hint' }, 'لا نقاط بعد.')),
 
         el('p', { class: 'hint' },
           el('button', { class: 'btn small ghost', type: 'button', onclick: load }, '↻ حدّث')));
@@ -3430,7 +3430,7 @@
           toast(arNum(`${s.n}: حاضر، و${PTS.a} نقاط حضور`), 'ok');
         }
       } catch (e) {
-        toast(`ما انحفظ (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُحفظ (${String((e && e.message) || e)})`, 'err');
       } finally {
         busy = false;
         render();
@@ -3457,7 +3457,7 @@
         const n = mine().filter((s) => absent(s.id)).length;
         toast(arNum(n ? `تم — ${n} غائب، والباقي أخذوا نقاط الحضور` : 'تم — الصف كامل، والكل أخذ نقاط الحضور'), 'ok');
       } catch (e) {
-        toast(`ما انحفظ (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُحفظ (${String((e && e.message) || e)})`, 'err');
       } finally {
         busy = false;
         render();
@@ -3486,7 +3486,7 @@
         for (const k of keys) draft[k].clear();
         toast(arNum(`تم منح ${rows.length} طالبًا`), 'ok');
       } catch (e) {
-        toast(`ما انحفظ (${String((e && e.message) || e)})`, 'err');
+        toast(`لم يُحفظ (${String((e && e.message) || e)})`, 'err');
       } finally {
         busy = false;
         render();
@@ -3550,7 +3550,7 @@
     function render() {
       const list = mine();
       if (err) {
-        body.replaceChildren(card('ما قدرنا نقرأ النقاط',
+        body.replaceChildren(card('تعذّرت قراءة النقاط',
           'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت بعد — الصق firebase-rules.json في Rules وانشرها.',
           el('p', { class: 'tc-err' }, arNum(err)),
           el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
@@ -3561,7 +3561,7 @@
         return;
       }
       if (!list.length) {
-        body.replaceChildren(card(arNum(`ما فيه طلبة في ${code}`),
+        body.replaceChildren(card(arNum(`لا طلبة في ${code}`),
           'تأكد من رمز الصف في الرابط، أو أضف طلبة الصف من صفحة التوزيع.',
           el('a', { class: 'btn', href: link('teach') }, 'اختر صفًا آخر')));
         return;
@@ -3674,7 +3674,7 @@ ${parentLink(s.p, s.n)}
       // كانت القواعد المنشورة أقدم من الحلقات لتوقّف نشر الإعدادات بالكامل.
       return fetch(url, { method: 'PUT', body: JSON.stringify(body) })
         .then((r) => {
-          if (!r.ok) { toast(arNum(`ما انحفظت إعدادات أولياء الأمور (${r.status}) — انشر قواعد Firebase`), 'err'); return; }
+          if (!r.ok) { toast(arNum(`لم تُحفظ إعدادات أولياء الأمور (${r.status}) — انشر قواعد Firebase`), 'err'); return; }
           return fetch(url, {
             method: 'PATCH',
             body: JSON.stringify({
@@ -3684,14 +3684,14 @@ ${parentLink(s.p, s.n)}
             }),
           }).catch(() => { /* حلقات القرب وحدها، وبقية الإعدادات انحفظت */ });
         })
-        .catch(() => toast('ما انحفظت إعدادات أولياء الأمور — تأكد من الإنترنت', 'err'));
+        .catch(() => toast('لم تُحفظ إعدادات أولياء الأمور — تأكّد من الاتصال', 'err'));
     }
 
     // الرموز تُسجَّل في فهرس عام لا يُقرأ، وجوده وحده يجعل القواعد تقبل الطلب
     function registerToks(map) {
       if (!REMOTE) return Promise.resolve();
       return fetch(`${DB}/p.json`, { method: 'PATCH', body: JSON.stringify(map) })
-        .catch(() => toast('ما انحفظت الرموز — تأكد من الإنترنت', 'err'));
+        .catch(() => toast('لم تُحفظ الرموز — تأكّد من الاتصال', 'err'));
     }
 
     async function makeToks(all) {
@@ -3763,8 +3763,8 @@ ${parentLink(s.p, s.n)}
       const probe = stu || byTok;
       if (!stu) {
         rows.push(line(byTok
-          ? 'ما فيه رقم مدني محفوظ — حمّل الأرقام ليدخل أولياء الأمور بها (الفحص يكمل بالرموز)'
-          : 'ما فيه رقم مدني ولا رمز طالب — حمّل الأرقام أو أنشئ الروابط', false));
+          ? 'لا يوجد رقم مدني محفوظ — حمّل الأرقام ليدخل بها أولياء الأمور (الفحص يُكمل بالرموز)'
+          : 'لا يوجد رقم مدني ولا رمز طالب — حمّل الأرقام أو أنشئ الروابط', false));
         show();
       }
       if (!probe) return;
@@ -3800,7 +3800,7 @@ ${parentLink(s.p, s.n)}
         });
         const e2 = await status(r);
         wrote = r.ok;
-        rows.push(line(e2 ? `كتابة طلب تجريبي: ${e2}` : 'كتابة طلب تجريبي: وصل', r.ok));
+        rows.push(line(e2 ? `كتابة طلب تجريبي: ${e2}` : 'كتابة طلب تجريبي: نجحت', r.ok));
       } catch (err) { rows.push(line(`كتابة الطلب فشلت: ${(err && err.message) || 'شبكة'}`, false)); }
       show();
 
@@ -3808,8 +3808,8 @@ ${parentLink(s.p, s.n)}
         try {
           await fetch(`${DB}/inbox/${encodeURIComponent(k)}/${encodeURIComponent(pid)}.json`, { method: 'DELETE' });
           rows.push(line('مسح الطلب التجريبي: تم', true));
-        } catch { rows.push(line('ما انمسح الطلب التجريبي — امسحه من Firebase', false)); }
-        rows.push(line('السلسلة كاملة تشتغل', true));
+        } catch { rows.push(line('لم يُحذف الطلب التجريبي — احذفه من Firebase', false)); }
+        rows.push(line('السلسلة كاملة وتعمل', true));
       } else {
         rows.push(el('div', { class: 'pcheck-row bad' },
           'إن كان الرد «Permission denied» والفهرس فاضيًا، فالقواعد نُشرت بعد توليد الروابط: '
@@ -3856,11 +3856,11 @@ ${openLink}
       });
       return el('section', { class: 'card' },
         el('h2', null, 'طلبات أولياء الأمور'),
-        el('p', { class: 'hint' }, 'الطلب ينادي الطالب مباشرة بوسم 👪، وتقدر تلغيه من صفحة النداء مثل أي نداء.'),
+        el('p', { class: 'hint' }, 'الطلب ينادي الطالب مباشرة بوسم 👪، ويمكن إلغاؤه من صفحة النداء كأي نداء.'),
         el('div', { class: 'link-row' },
           el('a', { href: openLink, target: '_blank', rel: 'noopener' }, '🔗 رابط أولياء الأمور — واحد للجميع'),
           el('button', { class: 'btn small', type: 'button', onclick: () => copy(openMsg, 'رسالة الرابط') }, 'نسخ الرسالة')),
-        el('p', { class: 'hint' }, arNum(`ولي الأمر يضيف ولده برقمه المدني. مسجّل عندك الحين: ${withId.length} من ${students().length} طالب.`)),
+        el('p', { class: 'hint' }, arNum(`ولي الأمر يضيف ولده برقمه المدني. المسجّل الآن: ${withId.length} من ${students().length} طالب.`)),
         el('div', { class: 'inline wrap' },
           el('span', null, 'موقع المدرسة:'),
           el('b', null, geo ? arNum(`${s.lat.toFixed(5)}، ${s.lng.toFixed(5)}`) : 'ما انضبط'),
@@ -3870,7 +3870,7 @@ ${openLink}
               e.target.disabled = true;
               const pos = await getPos();
               e.target.disabled = false;
-              if (!pos) { toast('ما قدرنا نقرأ موقعك — افتح إذن الموقع وجرّب مرة ثانية', 'err'); return; }
+              if (!pos) { toast('تعذّرت قراءة موقعك — امنح إذن الموقع وأعد المحاولة', 'err'); return; }
               write('PATCH', 'settings', { lat: +pos.latitude.toFixed(6), lng: +pos.longitude.toFixed(6) });
               publishPub();
               toast('تم ضبط موقع المدرسة', 'ok');
@@ -3880,7 +3880,7 @@ ${openLink}
             class: 'btn small ghost', target: '_blank', rel: 'noopener',
             href: `https://www.google.com/maps?q=${s.lat},${s.lng}`,
           }, 'تأكد على الخريطة') : ''),
-        el('p', { class: 'hint' }, 'اضبطه وأنت في المدرسة. بدونه يشتغل الطلب بلا حساب مسافة.'),
+        el('p', { class: 'hint' }, 'اضبطه وأنت في المدرسة. بدونه يعمل الطلب بلا حساب مسافة.'),
         el('div', { class: 'inline wrap' },
           el('span', null, 'يحذّر إذا كان أبعد من'),
           el('input', {
@@ -3915,7 +3915,7 @@ ${openLink}
                 },
               }),
               el('span', null, 'متر'))),
-          el('p', { class: 'hint' }, 'الأصغر يغلب: من دخل «نزّلوه» لا يُحسب في «استعدوا».')),
+          el('p', { class: 'hint' }, 'الأصغر أولى: من دخل «نزّلوه» لا يُحسب في «استعدوا».')),
         el('div', { class: 'inline wrap' },
           el('span', null, 'جرس الصباح'), timeIn('bell', typeof s.bell === 'number' ? s.bell : 7 * 60 + 30),
           el('span', { class: 'muted' }, '(من وصل بعده يُحسب متأخرًا في سجل السنة)')),
@@ -3938,7 +3938,7 @@ ${openLink}
           withTok.length ? el('button', {
             class: 'btn ghost danger', type: 'button',
             onclick: () => {
-              if (!confirm('كل الروابط القديمة بتبطل، ولازم ترسل روابط جديدة لكل ولي أمر. متأكد؟')) return;
+              if (!confirm('كل الروابط السابقة تبطل، ويلزم إرسال روابط جديدة لكل ولي أمر. هل أنت متأكد؟')) return;
               makeToks(true);
             },
           }, 'جدّد كل الروابط') : ''),
@@ -3973,7 +3973,7 @@ ${openLink}
           const name = arDigits(raw).replace(/\d[\d\s-]{7,}/, '').replace(/[،,\t]+/g, ' ').trim();
           if (digits.length >= 8 && name) lines.push({ name, digits, w: nameWords(name) });
         }
-        if (!lines.length) { out.replaceChildren(el('p', { class: 'hint' }, 'ما فيه سطر فيه اسم ورقم مدني.')); return; }
+        if (!lines.length) { out.replaceChildren(el('p', { class: 'hint' }, 'لا يوجد سطر يحمل اسمًا ورقمًا مدنيًّا.')); return; }
         reviewing = true;
 
         const pairs = [];
@@ -4051,7 +4051,7 @@ ${openLink}
               e.target.disabled = false;
               if (dup) { toast(`${names(dup)} مربوطة بنفس الطالب — صحّحها أولًا`, 'err'); return; }
               const n = Object.keys(patch).length;
-              if (!n) { toast('ما فيه شيء نحفظه'); return; }
+              if (!n) { toast('لا شيء لحفظه'); return; }
               await registerToks(reg);
               write('PATCH', 'students', patch);
               ta.value = '';
@@ -4082,9 +4082,9 @@ ${openLink}
         el('h2', null, 'الروابط'),
         el('p', { class: 'hint' }, REMOTE
           ? 'كل رابط فيه رمز المدرسة. أرسل رابط الصفحة الرئيسية للمعلمات، وكل وحدة تكتب رمز مبناها أو صفها.'
-          : 'الروابط تشتغل الحين على هذا الجهاز فقط (وضع تجريبي).'),
+          : 'الروابط تعمل الآن على هذا الجهاز فقط (وضع تجريبي).'),
         el('p', { class: 'hint' }, adminPin()
-          ? '🔒 رابط التوزيع محمي بالرقم السري. وتقدر بدله تكتب الرقم في خانة الدخول بالصفحة الرئيسية.'
+          ? '🔒 رابط التوزيع محمي بالرقم السري. ويمكن بدلًا منه كتابة الرقم في خانة الدخول بالصفحة الرئيسية.'
           : '⚠️ رابط التوزيع خاصّ بك — لا ترسله لأحد. زرّه مخفي عن الصفحة الرئيسية، لكن بدون رقم سري أي أحد عنده الرابط يقدر يفتحه.'),
         row('🏠 الصفحة الرئيسية (للمعلمات)', absLink('home')),
         row('🗂️ التوزيع والإعدادات (خاص بك)', absLink('manage')),
@@ -4142,7 +4142,7 @@ ${openLink}
                 // التلفزيونات مثبّتة على الرابط بالرمز القديم: بعد التغيير تعرض
                 // «رمز غير معروف» إلى أن يفتح أحد الرابط الجديد عليها
                 if (b.code && v !== String(b.code)
-                  && !confirm(arNum(`الشاشات المثبّتة على الرمز ${b.code} بترجع «رمز غير معروف»، ولازم تفتح عليها الرابط الجديد. متأكد؟`))) {
+                  && !confirm(arNum(`الشاشات المثبّتة على الرمز ${b.code} ستعرض «رمز غير معروف»، ويلزم فتح الرابط الجديد عليها. هل أنت متأكد؟`))) {
                   e.target.value = b.code || '';
                   return;
                 }
@@ -4171,7 +4171,7 @@ ${openLink}
                 'aria-label': `رابط خريطة ${b.name}`, inputmode: 'url',
                 onchange: (e) => {
                   const v = e.target.value.trim();
-                  if (v && !/^https:\/\//i.test(v)) { toast('الرابط لازم يبدأ بـ https://', 'err'); return; }
+                  if (v && !/^https:\/\//i.test(v)) { toast('الرابط يبدأ بـ https://', 'err'); return; }
                   write('PATCH', `buildings/${b.id}`, { map: v });
                   toast(v ? `تم حفظ موقع ${b.name}` : `تم مسح موقع ${b.name}`, 'ok');
                 },
@@ -4230,11 +4230,11 @@ ${openLink}
 
       return el('section', { class: 'card' },
         el('h2', null, 'تحويل رموز الصفوف للصيغة الجديدة'),
-        el('p', { class: 'hint' }, 'الصيغة المعتمدة BG1A: بنين/بنات، ثم G، ثم المرحلة، ثم الشعبة. الفئة تُؤخذ من الرمز القديم أو من مبنى الطالب، والصف بلا حرف شعبة يصير A.'),
+        el('p', { class: 'hint' }, 'الصيغة المعتمدة BG1A: بنين/بنات، ثم G، ثم المرحلة، ثم الشعبة. الفئة تُؤخذ من الرمز القديم أو من مبنى الطالب، والصف بلا حرف شعبة يُعدّ A.'),
         !total
           ? el('p', { class: 'hint' }, done
             ? `كل الرموز محوَّلة أصلًا (${done} طالب)${kept ? ` — و${kept} بلا رقم مرحلة (رعاية وغيرها) تبقى كما هي.` : ''}`
-            : 'ما فيه رموز قابلة للتحويل.')
+            : 'لا توجد رموز قابلة للتحويل.')
           : el('div', null,
             el('div', { class: 'mig-list' }, rows.map((r) => el('div', { class: 'mig-row' },
               el('span', { class: 'mig-from' }, r.from),
@@ -4245,7 +4245,7 @@ ${openLink}
             el('button', {
               class: 'btn primary big', type: 'button',
               onclick: () => {
-                if (!confirm(`تحويل رموز ${total} طالب للصيغة الجديدة؟ تقدر تعدّل أي رمز بعدها يدويًا.`)) return;
+                if (!confirm(`تحويل رموز ${total} طالب إلى الصيغة الجديدة؟ يمكنك تعديل أي رمز بعدها يدويًا.`)) return;
                 const patch = {};
                 for (const s of all) {
                   const t = target(s);
@@ -4265,8 +4265,8 @@ ${openLink}
       });
       const save = () => {
         const v = arDigits(inp.value).replace(/\s/g, '');
-        if (v && !/^\d{4,8}$/.test(v)) { toast('الرقم لازم يكون من 4 إلى 8 أرقام', 'err'); inp.select(); return; }
-        if (v === cur) { toast('ما فيه تغيير'); return; }
+        if (v && !/^\d{4,8}$/.test(v)) { toast('الرقم يكون من ٤ إلى ٨ أرقام', 'err'); inp.select(); return; }
+        if (v === cur) { toast('لا تغيير'); return; }
         if (!v && !confirm('إلغاء الرقم السري؟ صفحة التوزيع تصير مفتوحة لأي أحد عنده الرابط.')) { inp.value = cur; return; }
         write('PATCH', 'settings', { pin: v });
         lsSet('km-unlock', v || null); // نبقي هذا الجهاز مفتوحًا
@@ -4281,8 +4281,8 @@ ${openLink}
       });
       const save2 = () => {
         const v = arDigits(inp2.value).replace(/\s/g, '');
-        if (v && !/^\d{4,8}$/.test(v)) { toast('الرقم لازم يكون من 4 إلى 8 أرقام', 'err'); inp2.select(); return; }
-        if (v === cur2) { toast('ما فيه تغيير'); return; }
+        if (v && !/^\d{4,8}$/.test(v)) { toast('الرقم يكون من ٤ إلى ٨ أرقام', 'err'); inp2.select(); return; }
+        if (v === cur2) { toast('لا تغيير'); return; }
         write('PATCH', 'settings', { pin2: v });
         lsSet('km-unlock2', v || null);
         toast(v ? 'سجل الحضور صار له رقمه الخاص' : 'سجل الحضور رجع لرقم التوزيع', 'ok');
@@ -4292,7 +4292,7 @@ ${openLink}
         el('h2', null, '🔒 الرقم السري لصفحة التوزيع'),
         el('p', { class: 'hint' }, cur
           ? 'اكتبه في خانة الدخول بالصفحة الرئيسية وتنفتح لك صفحة التوزيع من أي جهاز.'
-          : 'بدون رقم سري، أي أحد عنده الرابط الرئيسي يقدر يفتح صفحة التوزيع. حط رقمًا من 4 إلى 8 أرقام.'),
+          : 'بدون رقم سري، يستطيع أي أحد لديه الرابط الرئيسي فتح صفحة التوزيع. ضع رقمًا من ٤ إلى ٨ أرقام.'),
         el('div', { class: 'inline wrap' },
           inp,
           el('button', { class: 'btn primary', type: 'button', onclick: save }, 'حفظ'),
@@ -4300,13 +4300,13 @@ ${openLink}
             class: 'btn small ghost danger', type: 'button',
             onclick: () => { inp.value = ''; save(); },
           }, 'إلغاء الرقم') : null),
-        cur ? el('p', { class: 'hint' }, '⚠️ اكتبه عندك في مكان آمن — إذا نسيته ما فيه طريقة تسترجعه إلا من قاعدة البيانات مباشرة.') : null,
+        cur ? el('p', { class: 'hint' }, '⚠️ احفظه في مكان آمن — إن نسيته فلا سبيل لاسترجاعه إلا من قاعدة البيانات مباشرة.') : null,
         el('p', { class: 'hint' }, 'تغيير الرقم يقفل كل الأجهزة الثانية تلقائيًا.'),
         el('div', { class: 'sub' },
           el('div', { class: 'sub-body' },
             el('p', { class: 'hint' },
               '🔒 سجل الحضور — من في المدرسة الآن وسجل السنة. لوحة المتابعة تُعطى لمشرفي '
-              + 'المباني، فحط له رقمًا مختلفًا ليبقى عندك وحدك. فاضٍ = نفس رقم التوزيع.'),
+              + 'المباني، فضع له رقمًا مختلفًا ليبقى لك وحدك. فارغ = نفس رقم التوزيع.'),
             el('div', { class: 'inline wrap' },
               inp2, el('button', { class: 'btn', type: 'button', onclick: save2 }, 'حفظ')))));
     }
@@ -4348,7 +4348,7 @@ ${openLink}
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
       return el('section', { class: 'card' },
         el('h2', null, 'الصفوف ', el('span', { class: 'muted' }, `(${all.length})`)),
-        el('p', { class: 'hint' }, 'الصيغة: B للبنين أو G للبنات، ثم G، ثم المرحلة، ثم حرف الشعبة — مثل BG1C. والصف يظهر في قوائم الصفوف فورًا ولو ما فيه طالب بعد.'),
+        el('p', { class: 'hint' }, 'الصيغة: B للبنين أو G للبنات، ثم G، ثم المرحلة، ثم حرف الشعبة — مثل BG1C. والصف يظهر في قوائم الصفوف فورًا ولو لم يكن فيه طالب بعد.'),
         el('div', { class: 'inline wrap' }, inp,
           el('button', { class: 'btn primary', type: 'button', onclick: add }, '+ إضافة صف')),
         el('div', { class: 'cls-wrap' }, all.map((c) => el('span', { class: 'cls-chip' + (counts[c] ? '' : ' empty') },
@@ -4484,7 +4484,7 @@ ${openLink}
           const [n, c] = raw.split(/[،,\t]/).map((x) => (x || '').replace(/^[\s*\-•\d.)٠-٩]+/, '').trim());
           if (n && n.length > 2) lines.push({ name: n, cls: normClass(c || dflt, bid), w: nameWords(n) });
         }
-        if (!lines.length) { out.replaceChildren(el('p', { class: 'hint' }, 'ما فيه أسماء في المربع.')); return; }
+        if (!lines.length) { out.replaceChildren(el('p', { class: 'hint' }, 'لا أسماء في المربع.')); return; }
         reviewing = true;
 
         // نوزّع من الأقوى للأضعف حتى لا يتكرر طالب، والصف المختلف يضعف المطابقة
@@ -4549,10 +4549,10 @@ ${openLink}
             same ? el('span', null, arNum(`مطابق ${same}`)) : null,
             fresh.length ? el('span', { class: 'bad' }, arNum(`جديد ${fresh.length}`)) : null,
             edits.length ? el('span', { class: 'muted' }, arNum(`تعديل ${edits.length}`)) : null,
-            extra.length ? el('span', { class: 'muted' }, arNum(`عندكم وما فيها ${extra.length}`)) : null),
+            extra.length ? el('span', { class: 'muted' }, arNum(`عندكم وليسوا فيها ${extra.length}`)) : null),
           fresh.length ? box(arNum(`جديدة — تُضاف (${fresh.length})`), 'miss', rowsNew) : null,
           edits.length ? box(arNum(`تعديل على الموجودين (${edits.length})`), 'moved', rowsEdit) : null,
-          extra.length ? box(arNum(`عندكم وما هو في القائمة (${extra.length})`), 'extra',
+          extra.length ? box(arNum(`عندكم وليس في القائمة (${extra.length})`), 'extra',
             el('div', { class: 'cmp-list' }, extra.map((x) => el('div', null, x.n,
               el('small', { class: 'muted' }, ' ' + (x.c || '—')))))) : null,
           fresh.length || edits.length ? el('button', {
@@ -4587,7 +4587,7 @@ ${openLink}
                 if (l.cls !== '—' && String(st.c || '') !== l.cls) { patch[`${l.id}/c`] = l.cls; upd++; }
               }
               if (dup) { toast('سطران مربوطان بنفس الطالب — صحّحهما أولًا', 'err'); return; }
-              if (!Object.keys(patch).length) { toast('ما فيه تغيير'); return; }
+              if (!Object.keys(patch).length) { toast('لا تغيير'); return; }
               write('PATCH', 'students', patch);
               ta.value = '';
               out.replaceChildren();
@@ -4600,7 +4600,7 @@ ${openLink}
       }
 
       return [
-        el('p', { class: 'hint' }, 'أداة واحدة للثلاث: تضيف الجدد، وتحدّث أسماء الموجودين وصفوفهم، وتقول لك مين عندكم وما هو في القائمة. راجع قبل الحفظ.'),
+        el('p', { class: 'hint' }, 'أداة واحدة للثلاث: تضيف الجدد، وتحدّث أسماء الموجودين وصفوفهم، وتبيّن لك من هو مسجّل عندكم وليس في القائمة. راجِع قبل الحفظ.'),
         ta,
         el('div', { class: 'inline wrap', style: 'margin-top:8px' },
           el('span', null, 'القائمة تخص'), bSel, defCls,
@@ -4620,7 +4620,7 @@ ${openLink}
           window.SEED ? el('button', {
             class: 'btn ghost danger', type: 'button',
             onclick: () => {
-              if (!confirm('هذا يستبدل كل المباني والطلبة بالقائمة الأولية. متأكد؟')) return;
+              if (!confirm('هذا يستبدل كل المباني والطلبة بالقائمة الأولية. هل أنت متأكد؟')) return;
               seedFill();
               toast('تمت تعبئة القائمة الأولية', 'ok');
             },
@@ -4629,7 +4629,7 @@ ${openLink}
             class: 'btn', type: 'button',
             title: 'يخفي زر التوزيع من الصفحة الرئيسية على هذا الجهاز',
             onclick: () => {
-              if (!confirm('إخفاء زر التوزيع من الصفحة الرئيسية على هذا الجهاز؟ تقدر ترجع له دائمًا برابط التوزيع المباشر.')) return;
+              if (!confirm('إخفاء زر التوزيع من الصفحة الرئيسية على هذا الجهاز؟ يمكنك العودة إليه دائمًا برابط التوزيع المباشر.')) return;
               lsSet('km-admin', null);
               toast('تم الإخفاء من هذا الجهاز', 'ok');
               location.hash = link('home');
