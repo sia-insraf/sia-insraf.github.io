@@ -2419,8 +2419,18 @@
       // شاشتان لا واحدة: شاشة الانصراف كما هي بكل الطلبة واللوحين، وشاشة
       // الحضور بمن وصل فقط وبلا لوح انتظار — اللوح لا معنى له قبل الانصراف.
       const camed = (id) => typeof dayLog.i[id] === 'number';
-      const list = inMode ? full.filter((s) => camed(s.id)) : full;
-      rosterTitle.textContent = inMode ? 'الحاضرين' : 'كل الطلبة';
+      // الشاشتان كلتاهما تعرضان من داوم اليوم. ومن لم يحضر لا شأن له
+      // بالانصراف، فبقاؤه في القائمة يُطيلها بلا فائدة ويُربك من يقرأها.
+      // لكن إن لم يُسجَّل حضورٌ أصلًا — نسي أحدهم، أو تعطّل جهازه — نعرض
+      // الجميع، وإلا فرغت شاشة التلفزيون في وقت الانصراف.
+      // ومن نودي يبقى ظاهرًا مهما كان: النداء نفسه دليل وجوده.
+      const took = full.some((s) => camed(s.id));
+      // شاشة الحضور صادقة دائمًا: «ما وصل أحد بعد» حقيقةٌ تُقال، لا قائمةٌ
+      // كاملة تُعرض كأن الجميع حاضر. والتراجع إلى الكل للانصراف وحده.
+      const keep = (s) => (inMode ? camed(s.id)
+        : !took || camed(s.id) || s.st !== 'none');
+      const list = full.filter(keep);
+      rosterTitle.textContent = inMode || took ? 'الحاضرون اليوم' : 'كل الطلبة';
       const called = list.filter((s) => s.st === 'called').sort((a, b) => b.t - a.t);
       const nOut = list.filter((s) => s.st === 'out').length;
       const multiB = new Set(list.map((s) => s.b)).size > 1;
@@ -2428,7 +2438,7 @@
       // العدّادات تتبع الشاشة: «ينتظر/خرج/لم يُنادَ» لا معنى لها صباحًا
       stats.replaceChildren(...(inMode ? [
         el('div', { class: 'stat out' }, el('b', null, String(list.length)), el('span', null, 'حضر')),
-        el('div', { class: 'stat none' }, el('b', null, String(full.length - list.length)), el('span', null, 'ما وصل')),
+        el('div', { class: 'stat none' }, el('b', null, String(full.filter((s) => !camed(s.id)).length)), el('span', null, 'ما وصل')),
       ] : [
         el('div', { class: 'stat called' }, el('b', null, String(called.length)), el('span', null, 'ينتظر')),
         el('div', { class: 'stat out' }, el('b', null, String(nOut)), el('span', null, 'خرج')),
@@ -2523,7 +2533,8 @@
         const rosterTop = roster.scrollTop;
         if (!list.length) {
           roster.replaceChildren(el('div', { class: 'called-empty' },
-            el('p', null, inMode ? 'ما وصل أحد بعد' : 'لا طلبة في هذا المبنى')));
+            el('p', null, inMode ? 'ما وصل أحد بعد'
+              : took ? 'خرج كل من داوم اليوم' : 'لا طلبة في هذا المبنى')));
         } else roster.replaceChildren(...keys.map((g) => {
           const items = groups.get(g);
           const outN = items.filter((s) => s.st === 'out').length;
