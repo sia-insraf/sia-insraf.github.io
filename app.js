@@ -2983,13 +2983,24 @@ ${parentLink(s.p, s.n)}
       if (s.salt) body.s = s.salt;
       if (typeof s.lat === 'number' && typeof s.lng === 'number') { body.lat = s.lat; body.lng = s.lng; }
       if (typeof s.rad === 'number') body.r = s.rad;
-      // حلقات القرب: صفحة ولي الأمر تحسب منطقتها منها بلا أن ترسل موقعًا
-      body.z1 = Number(s.z1) || ZONES.z1;
-      body.z2 = Number(s.z2) || ZONES.z2;
-      body.z3 = Number(s.z3) || ZONES.z3;
       if (typeof s.h1 === 'number') body.h1 = s.h1;
       if (typeof s.h2 === 'number') body.h2 = s.h2;
-      return fetch(`${DB}/pub/${encodeURIComponent(s.inbox)}.json`, { method: 'PUT', body: JSON.stringify(body) })
+      const url = `${DB}/pub/${encodeURIComponent(s.inbox)}.json`;
+      // الأساسي أولًا — الملح والموقع والساعات — ثم حلقات القرب في كتابة ثانية.
+      // قواعد Firebase ترفض الحقل الذي لا تعرفه وترفض الكتابة كلها معه، فلو
+      // كانت القواعد المنشورة أقدم من الحلقات لتوقّف نشر الإعدادات بالكامل.
+      return fetch(url, { method: 'PUT', body: JSON.stringify(body) })
+        .then((r) => {
+          if (!r.ok) { toast(arNum(`ما انحفظت إعدادات أولياء الأمور (${r.status}) — انشر قواعد Firebase`), 'err'); return; }
+          return fetch(url, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              z1: Number(s.z1) || ZONES.z1,
+              z2: Number(s.z2) || ZONES.z2,
+              z3: Number(s.z3) || ZONES.z3,
+            }),
+          }).catch(() => { /* حلقات القرب وحدها، وبقية الإعدادات انحفظت */ });
+        })
         .catch(() => toast('ما انحفظت إعدادات أولياء الأمور — تأكد من الإنترنت', 'err'));
     }
 
@@ -3039,18 +3050,27 @@ ${parentLink(s.p, s.n)}
       } catch (err) { rows.push(line(`قراءة الإعدادات فشلت: ${(err && err.message) || 'شبكة'}`, false)); }
       show();
 
+      // الأرقام المدنية نقصٌ في البيانات لا عطلٌ في السلسلة: نقولها ونكمل.
+      // التوقّف هنا كان يحرم من ٤ فحوص بسبب شيء لا علاقة له بها.
+      const byTok = students().find((x) => x.p);
+      const probe = stu || byTok;
       if (!stu) {
-        rows.push(line('ما فيه طالب عنده رقم مدني محفوظ — حمّل الأرقام أولًا', false));
+        rows.push(line(byTok
+          ? 'ما فيه رقم مدني محفوظ — حمّل الأرقام ليدخل أولياء الأمور بها (الفحص يكمل بالرموز)'
+          : 'ما فيه رقم مدني ولا رمز طالب — حمّل الأرقام أو أنشئ الروابط', false));
         show();
-        return;
       }
+      if (!probe) return;
 
       // ٢) فهرس الطالب (هو ما يجعل القواعد تقبل الطلب)
+      const pid = stu ? stu.h : probe.p;
       try {
-        const r = await fetch(`${DB}/p/${encodeURIComponent(stu.h)}.json`, { cache: 'no-store' });
+        const r = await fetch(`${DB}/p/${encodeURIComponent(pid)}.json`, { cache: 'no-store' });
         const e2 = await status(r);
         const v = r.ok ? await r.json() : null;
-        rows.push(line(e2 ? `قراءة فهرس ${stu.n}: ${e2}` : `فهرس ${stu.n}: ${v && v.n ? v.n : 'فاضي'}`, r.ok && !!(v && v.n)));
+        const got = stu ? !!(v && v.n) : v != null;
+        rows.push(line(e2 ? `قراءة فهرس ${probe.n}: ${e2}`
+          : `فهرس ${probe.n}: ${got ? (v && v.n ? v.n : 'مسجّل') : 'فاضي — جدّد الروابط'}`, r.ok && got));
       } catch (err) { rows.push(line(`قراءة الفهرس فشلت: ${(err && err.message) || 'شبكة'}`, false)); }
       show();
 
@@ -3068,7 +3088,7 @@ ${parentLink(s.p, s.n)}
       // ٤) كتابة طلب تجريبي (بوقت قديم فلا ينادي أحدًا)
       let wrote = false;
       try {
-        const r = await fetch(`${DB}/inbox/${encodeURIComponent(k)}/${encodeURIComponent(stu.h)}.json`, {
+        const r = await fetch(`${DB}/inbox/${encodeURIComponent(k)}/${encodeURIComponent(pid)}.json`, {
           method: 'PUT', body: JSON.stringify({ t: now() - 30 * 60000 }),
         });
         const e2 = await status(r);
@@ -3079,7 +3099,7 @@ ${parentLink(s.p, s.n)}
 
       if (wrote) {
         try {
-          await fetch(`${DB}/inbox/${encodeURIComponent(k)}/${encodeURIComponent(stu.h)}.json`, { method: 'DELETE' });
+          await fetch(`${DB}/inbox/${encodeURIComponent(k)}/${encodeURIComponent(pid)}.json`, { method: 'DELETE' });
           rows.push(line('مسح الطلب التجريبي: تم', true));
         } catch { rows.push(line('ما انمسح الطلب التجريبي — امسحه من Firebase', false)); }
         rows.push(line('السلسلة كاملة تشتغل', true));
