@@ -7,6 +7,21 @@ https://sia-insraf.github.io/
 اسم المستودع نفسه هو الدومين، فالموقع يُنشر على جذر الدومين بلا مجلد فرعي.
 كل المسارات في `index.html` نسبية — لا تستخدم مسارات تبدأ بـ `/` حتى يبقى قابلًا للنقل.
 
+## روابط سريعة
+مشروع Firebase اسمه `sia-dismissal`، وقاعدته في `europe-west1`. **تُذكر هذه الروابط في كل رد.**
+
+| الغرض | الرابط |
+|---|---|
+| قواعد الأمان — الصق `firebase-rules.json` وانشرها | https://console.firebase.google.com/project/sia-dismissal/database/sia-dismissal-default-rtdb/rules |
+| البيانات — تصفّح واحذف العقد | https://console.firebase.google.com/project/sia-dismissal/database/sia-dismissal-default-rtdb/data |
+| الاستخدام — حدود الخطة المجانية | https://console.firebase.google.com/project/sia-dismissal/database/sia-dismissal-default-rtdb/usage |
+| النسخ الاحتياطية | https://console.firebase.google.com/project/sia-dismissal/database/sia-dismissal-default-rtdb/backups |
+| ملف القواعد في المستودع | https://github.com/baderalmsalam2-star/sia-dismissal/blob/main/firebase-rules.json |
+| المستودع | https://github.com/baderalmsalam2-star/sia-dismissal |
+| الموقع المنشور | https://sia-insraf.github.io/ |
+
+رابط التطبيق نفسه يحتاج رمز المدرسة في الـhash (`#k=…`) **ولا يُكتب هنا ولا في أي ملف بالمستودع**.
+
 ## الملفات
 - `index.html` — الصفحة الوحيدة. **عند أي تعديل على app.js أو app.css ارفع رقم `?v=` فيها** حتى تحمّل التلفزيونات والجوالات النسخة الجديدة.
 - `app.js` — كل المنطق: التوجيه عبر الـ hash (`#k=<رمز المدرسة>&v=home|call|screen|manage|teach|dash|live&code=<رمز>&m=in|out`، وصفحة ولي الأمر `#p=…`)، المزامنة مع Firebase عبر REST + EventSource (بدون SDK).
