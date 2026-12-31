@@ -1076,7 +1076,7 @@
     document.body.className = '';
     window.scrollTo(0, 0);
     if (P.get('p') || P.get('i') || (PARENT && !P.get('v'))) { viewParent(); return; }
-    const views = { home: viewHome, call: viewCall, screen: viewScreen, manage: viewManage, teach: viewTeach, dash: viewDash, live: viewLive };
+    const views = { home: viewHome, call: viewCall, screen: viewScreen, manage: viewManage, teach: viewTeach, dash: viewDash, live: viewLive, rep: viewRep };
     (views[P.get('v') || 'home'] || viewHome)();
   }
   window.addEventListener('hashchange', route);
@@ -1125,6 +1125,148 @@
   }
 
   // ---------- الرئيسية ----------
+  // ---------- كتابة ملف إكسل حقيقي (xlsx) بلا أي مكتبة ----------
+  // CSV كان يفتح في إكسل بأعمدة ملتصقة وأرقام عربية لا يفهمها، فلا يُفرز ولا
+  // يُفلتر. ملف xlsx هو ZIP فيه XML، ويمكن كتابته بلا ضغط (STORE) فلا نحتاج
+  // إلا CRC32. فنكسب عناوين عريضة وأعمدة بعرض مناسب وتجميد الصف الأول
+  // وفلترًا جاهزًا واتجاهًا من اليمين — وكل ذلك في ١٢٠ سطرًا بلا تبعيات.
+  const CRCT = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(buf) {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = CRCT[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  const utf8 = (str) => new TextEncoder().encode(str);
+  const xesc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    // إكسل يرفض الملف كله إذا حمل محرفًا من محارف التحكّم
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+
+  function zipStore(files) {
+    const enc = [];
+    const dir = [];
+    let off = 0;
+    const u16 = (n) => [n & 255, (n >> 8) & 255];
+    const u32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+    for (const f of files) {
+      const name = utf8(f.name);
+      const data = utf8(f.data);
+      const crc = crc32(data);
+      const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0),
+        ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+      enc.push(new Uint8Array(head), name, data);
+      // زوج واحد لكل ملف: دفعُهما منفصلين يضاعف عدد السجلات في الفهرس
+      dir.push([new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800),
+        ...u16(0), ...u16(0), ...u16(0),
+        ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length),
+        ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), name]);
+      off += head.length + name.length + data.length;
+    }
+    const cd = [];
+    for (const [d, nm] of dir) { cd.push(d, nm); }
+    const cdLen = cd.reduce((a, x) => a + x.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0),
+      ...u16(files.length), ...u16(files.length), ...u32(cdLen), ...u32(off), ...u16(0)]);
+    const parts = [...enc, ...cd, end];
+    const out = new Uint8Array(parts.reduce((a, x) => a + x.length, 0));
+    let k = 0;
+    for (const x of parts) { out.set(x, k); k += x.length; }
+    return out;
+  }
+
+  const colName = (n) => {
+    let s2 = '';
+    for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s2 = String.fromCharCode(65 + ((x - 1) % 26)) + s2;
+    return s2;
+  };
+
+  // rows[0] عناوين. الخلية رقمٌ إن كانت number، وإلا نصّ مضمّن.
+  function sheetXml(rows, widths) {
+    const body = rows.map((r, ri) => {
+      const cells = r.map((v, ci) => {
+        const ref = colName(ci + 1) + (ri + 1);
+        const st = ri === 0 ? ' s="1"' : '';
+        if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`;
+        const t = xesc(v);
+        return t === '' ? `<c r="${ref}"${st}/>`
+          : `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${t}</t></is></c>`;
+      }).join('');
+      return `<row r="${ri + 1}">${cells}</row>`;
+    }).join('');
+    const cols = widths && widths.length
+      ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`
+      : '';
+    const last = colName(Math.max(1, rows[0] ? rows[0].length : 1)) + Math.max(1, rows.length);
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+      + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+      + `<sheetViews><sheetView rightToLeft="1" workbookViewId="0" tabSelected="1">`
+      + `<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      + cols + `<sheetData>${body}</sheetData>`
+      + `<autoFilter ref="A1:${last}"/></worksheet>`;
+  }
+
+  // ورقة أو أكثر: [{ name, rows, widths }]
+  function xlsxBlob(sheets) {
+    const ss = sheets.length ? sheets : [{ name: 'ورقة', rows: [['']] }];
+    const files = [
+      { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+        + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
+        + `<Default Extension="xml" ContentType="application/xml"/>`
+        + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
+        + `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
+        + ss.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
+        + `</Types>` },
+      { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+        + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>`
+        + `</Relationships>` },
+      { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" `
+        + `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
+        + `<sheets>${ss.map((sh, i) => `<sheet name="${xesc(sh.name).slice(0, 31)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>`
+        + `</workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+        + ss.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+        + `<Relationship Id="rId${ss.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
+        + `</Relationships>` },
+      // نمطان: عادي وعنوان عريض بخلفية
+      { name: 'xl/styles.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+        + `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+        + `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>`
+        + `<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>`
+        + `<fills count="3"><fill><patternFill patternType="none"/></fill>`
+        + `<fill><patternFill patternType="gray125"/></fill>`
+        + `<fill><patternFill patternType="solid"><fgColor rgb="FF3D3160"/><bgColor indexed="64"/></patternFill></fill></fills>`
+        + `<borders count="1"><border/></borders>`
+        + `<cellStyleXfs count="1"><xf/></cellStyleXfs>`
+        + `<cellXfs count="2"><xf xfId="0"/>`
+        + `<xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1">`
+        + `<alignment horizontal="center" vertical="center"/></xf></cellXfs>`
+        + `</styleSheet>` },
+    ];
+    ss.forEach((sh, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(sh.rows, sh.widths) }));
+    return new Blob([zipStore(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  const saveXlsx = (sheets, name) => saveBlob(xlsxBlob(sheets), name.replace(/\.(csv|xlsx)$/, '') + '.xlsx');
+
   function viewHome() {
     document.body.className = 'page-home';
     const body = el('main', { class: 'home' });
@@ -2453,6 +2595,305 @@
 
   // ---------- من في المدرسة الآن ----------
   // سؤال واحد: كم طالبًا داخل كل مبنى هذه اللحظة، ومن دخل ومن طلع وبأي دقيقة.
+  // ---------- التحليل والتقارير ----------
+  // سجل السنة كله (sy) يُقرأ مرة واحدة ثم يُحلَّل على الجهاز، فالفلاتر المركّبة
+  // والترتيب يستجيبان فورًا بلا طلب جديد لكل ضغطة.
+  function viewRep() {
+    document.body.className = 'page-app';
+    const body = el('div', { class: 'wrap' });
+    let err = '';
+    let busy = true;
+    let data = null;            // { sid: { ymd: {i,o} } }
+    let sortKey = 'avgIn';
+    let sortDir = 1;
+    let fBld = new Set();
+    let fCls = new Set();
+    let fSt = new Set();
+    let from = '';
+    let to = '';
+
+    const mins = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+    const hm = (m) => m == null || !Number.isFinite(m) ? '—'
+      : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
+    const dash = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+    const undash = (d) => String(d || '').replace(/-/g, '');
+
+    async function load() {
+      busy = true; err = ''; render();
+      try { data = (await readAt(syRoot())) || {}; } catch (e) { err = String((e && e.message) || e); }
+      busy = false; render();
+    }
+
+    // ---- الحساب: يوم دراسي = يومٌ حضر فيه أحد ----
+    function compute() {
+      const bell = bellMin();
+      const f = undash(from);
+      const t2 = undash(to);
+      const inRange = (d) => (!f || d >= f) && (!t2 || d <= t2);
+      const all = students();
+      const bOf = new Map(buildings().map((b) => [b.id, b.name]));
+
+      const days = new Set();
+      for (const rec of Object.values(data || {})) for (const d of Object.keys(rec)) if (inRange(d)) days.add(d);
+      const dayList = [...days].sort();
+
+      const rows = all.map((s) => {
+        const rec = data[s.id] || {};
+        const ds = Object.keys(rec).filter(inRange).sort();
+        const ins = [];
+        const outs = [];
+        const spans = [];
+        let late = 0;
+        for (const d of ds) {
+          const v = rec[d] || {};
+          if (typeof v.i === 'number') { const m = mins(v.i); ins.push(m); if (bell && m > bell) late++; }
+          if (typeof v.o === 'number') outs.push(mins(v.o));
+          if (typeof v.i === 'number' && typeof v.o === 'number') spans.push((v.o - v.i) / 60000);
+        }
+        const avg = (xs) => xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
+        return {
+          id: s.id, n: s.n, c: s.c || '—', b: s.b, bn: bOf.get(s.b) || '—',
+          present: ins.length,
+          absent: Math.max(0, dayList.length - ins.length),
+          late,
+          pct: dayList.length ? Math.round((ins.length / dayList.length) * 100) : 0,
+          avgIn: avg(ins), avgOut: avg(outs), avgSpan: avg(spans),
+          firstIn: ins.length ? Math.min(...ins) : null,
+          lastIn: ins.length ? Math.max(...ins) : null,
+          ins,
+        };
+      });
+      return { rows, dayList, bell };
+    }
+
+    const passes = (r) => (!fBld.size || fBld.has(r.b))
+      && (!fCls.size || fCls.has(r.c))
+      && (!fSt.size
+        || (fSt.has('late') && r.late > 0)
+        || (fSt.has('absent') && r.absent > 0)
+        || (fSt.has('full') && r.absent === 0));
+
+    const COLS = [
+      { k: 'n', t: 'الطالب', txt: 1 },
+      { k: 'c', t: 'الصف', txt: 1 },
+      { k: 'bn', t: 'المبنى', txt: 1 },
+      { k: 'present', t: 'حضر' },
+      { k: 'absent', t: 'غاب' },
+      { k: 'late', t: 'تأخّر' },
+      { k: 'pct', t: '٪ الحضور', pct: 1 },
+      { k: 'avgIn', t: 'متوسط الدخول', time: 1 },
+      { k: 'avgOut', t: 'متوسط الخروج', time: 1 },
+      { k: 'avgSpan', t: 'متوسط المدة', dur: 1 },
+      { k: 'firstIn', t: 'أبكر دخول', time: 1 },
+      { k: 'lastIn', t: 'آخر دخول', time: 1 },
+    ];
+    const cellTxt = (r, c) => c.time ? hm(r[c.k]) : c.dur ? hm(r[c.k])
+      : c.pct ? arNum(r[c.k] + '٪') : typeof r[c.k] === 'number' ? arNum(r[c.k]) : String(r[c.k] ?? '—');
+
+    function sorted(rows) {
+      const c = COLS.find((x) => x.k === sortKey) || COLS[0];
+      return [...rows].sort((a, b) => {
+        const x = a[c.k];
+        const y = b[c.k];
+        if (c.txt) return cmpText(String(x), String(y)) * sortDir;
+        // من لا رقم له يُزاح للآخر دائمًا، فلا يتصدّر الترتيب من لم يحضر
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return (x - y) * sortDir;
+      });
+    }
+
+    // ---- تجميع الصفوف ----
+    function byClass(rows) {
+      const m = new Map();
+      for (const r of rows) {
+        if (!m.has(r.c)) m.set(r.c, []);
+        m.get(r.c).push(r);
+      }
+      const avg = (xs) => xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
+      return [...m.entries()].map(([c, rs]) => ({
+        c, bn: rs[0].bn, n: rs.length,
+        present: rs.reduce((a, r) => a + r.present, 0),
+        absent: rs.reduce((a, r) => a + r.absent, 0),
+        late: rs.reduce((a, r) => a + r.late, 0),
+        pct: Math.round(avg(rs.map((r) => r.pct)) || 0),
+        avgIn: avg(rs.map((r) => r.avgIn).filter((x) => x != null)),
+        avgOut: avg(rs.map((r) => r.avgOut).filter((x) => x != null)),
+        avgSpan: avg(rs.map((r) => r.avgSpan).filter((x) => x != null)),
+      }));
+    }
+
+    const chip = (on, label, fn) => el('button', {
+      class: 'rp-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: fn,
+    }, label);
+
+    const toggle = (set, v) => { if (set.has(v)) set.delete(v); else set.add(v); render(); };
+
+    function preset(days) {
+      const d = new Date(now());
+      to = ymd(d);
+      if (days == null) { from = ''; to = ''; } else {
+        const a = new Date(now());
+        a.setDate(a.getDate() - days + 1);
+        from = ymd(a);
+      }
+      from = from ? dash(from) : '';
+      to = to ? dash(to) : '';
+      render();
+    }
+
+    function render() {
+      if (!liveUnlocked()) {
+        body.replaceChildren(pinGate('التحليل مقفل — خاص بالإدارة', render,
+          { pin: livePin(), slot: 'km-unlock2' }));
+        return;
+      }
+      // بيانات المدرسة تصل عبر EventSource بعد الرسم الأول، فبلا هذا الحارس
+      // تُحسب النتيجة على قائمة طلبة فاضية ويُعرض جدول فاضٍ
+      if (busy || !ready) { body.replaceChildren(el('p', { class: 'empty-note' }, 'جاري قراءة سجل السنة…')); return; }
+      if (err) {
+        body.replaceChildren(el('section', { class: 'card' },
+          el('h2', null, 'ما قدرنا نقرأ السجل'),
+          el('p', { class: 'hint' }, 'لو كان الرقم ٤٠١ فقواعد Firebase ما انحدّثت — الصق firebase-rules.json وانشرها.'),
+          el('p', { class: 'tc-err' }, arNum(err)),
+          el('button', { class: 'btn primary', type: 'button', onclick: load }, 'أعد المحاولة')));
+        return;
+      }
+
+      const { rows: allRows, dayList, bell } = compute();
+      const rows = allRows.filter(passes);
+      const shown = sorted(rows);
+      const cls = byClass(rows).sort((a, b) => (a.avgIn ?? 1e9) - (b.avgIn ?? 1e9));
+      const blds = buildings();
+      const clsAll = [...new Set(allRows.map((r) => r.c))].sort(cmpClass);
+
+      const avg = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
+      const kpi = [
+        ['أيام دراسية', arNum(dayList.length)],
+        ['طلبة في النتيجة', arNum(rows.length)],
+        ['نسبة الحضور', arNum(Math.round(avg(rows.map((r) => r.pct)) || 0) + '٪')],
+        ['مرات التأخر', arNum(rows.reduce((a, r) => a + r.late, 0))],
+        ['متوسط الدخول', hm(avg(rows.map((r) => r.avgIn)))],
+        ['متوسط الخروج', hm(avg(rows.map((r) => r.avgOut)))],
+      ];
+
+      // توزيع أوقات الدخول بربع ساعة
+      const buckets = new Map();
+      for (const r of rows) for (const m of r.ins) {
+        const k = Math.floor(m / 15) * 15;
+        buckets.set(k, (buckets.get(k) || 0) + 1);
+      }
+      const bk = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
+      const bMax = Math.max(1, ...bk.map((x) => x[1]));
+
+      const th = (c) => el('th', null, el('button', {
+        class: 'rp-sort' + (sortKey === c.k ? ' on' : ''), type: 'button',
+        onclick: () => { if (sortKey === c.k) sortDir = -sortDir; else { sortKey = c.k; sortDir = c.txt ? 1 : 1; } render(); },
+      }, c.t, sortKey === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''));
+
+      const stuSheet = () => [COLS.map((c) => c.t),
+        ...shown.map((r) => COLS.map((c) => c.time || c.dur ? hm(r[c.k])
+          : typeof r[c.k] === 'number' ? r[c.k] : String(r[c.k] ?? '')))];
+      const clsSheet = () => [['الصف', 'المبنى', 'عدد الطلبة', 'حضور', 'غياب', 'تأخّر', '٪ الحضور', 'متوسط الدخول', 'متوسط الخروج', 'متوسط المدة'],
+        ...cls.map((c) => [c.c, c.bn, c.n, c.present, c.absent, c.late, c.pct, hm(c.avgIn), hm(c.avgOut), hm(c.avgSpan)])];
+      const dailySheet = () => {
+        const out = [['اليوم', 'حضروا', 'غابوا', 'متأخرون', 'متوسط الدخول']];
+        for (const d of dayList) {
+          const ins = [];
+          let late = 0;
+          let nn = 0;
+          for (const r of rows) {
+            const v = (data[r.id] || {})[d];
+            if (v && typeof v.i === 'number') { nn++; const m = mins(v.i); ins.push(m); if (bell && m > bell) late++; }
+          }
+          out.push([dash(d), nn, rows.length - nn, late, hm(avg(ins))]);
+        }
+        return out;
+      };
+      const stamp = `${from || 'البداية'}_${to || 'اليوم'}`;
+
+      body.replaceChildren(
+        el('section', { class: 'card rp-filters no-print' },
+          el('h2', null, 'الفلاتر'),
+          el('div', { class: 'rp-row' },
+            el('span', { class: 'rp-lab' }, 'المدة'),
+            chip(!from && !to, 'كل السنة', () => preset(null)),
+            chip(false, 'آخر ٧ أيام', () => preset(7)),
+            chip(false, 'آخر ٣٠ يومًا', () => preset(30)),
+            el('input', { type: 'date', class: 'num', value: from, 'aria-label': 'من',
+              onchange: (e) => { from = e.target.value; render(); } }),
+            el('span', null, '→'),
+            el('input', { type: 'date', class: 'num', value: to, 'aria-label': 'إلى',
+              onchange: (e) => { to = e.target.value; render(); } })),
+          el('div', { class: 'rp-row' },
+            el('span', { class: 'rp-lab' }, 'المبنى'),
+            ...blds.map((b) => chip(fBld.has(b.id), b.name, () => toggle(fBld, b.id)))),
+          el('div', { class: 'rp-row' },
+            el('span', { class: 'rp-lab' }, 'الصف'),
+            ...clsAll.map((c) => chip(fCls.has(c), arNum(c), () => toggle(fCls, c)))),
+          el('div', { class: 'rp-row' },
+            el('span', { class: 'rp-lab' }, 'الحالة'),
+            chip(fSt.has('late'), 'فيهم تأخّر', () => toggle(fSt, 'late')),
+            chip(fSt.has('absent'), 'فيهم غياب', () => toggle(fSt, 'absent')),
+            chip(fSt.has('full'), 'حضور كامل', () => toggle(fSt, 'full')),
+            (fBld.size || fCls.size || fSt.size || from || to) ? el('button', {
+              class: 'btn small ghost', type: 'button',
+              onclick: () => { fBld = new Set(); fCls = new Set(); fSt = new Set(); from = ''; to = ''; render(); },
+            }, '✕ امسح الفلاتر') : ''),
+          el('div', { class: 'rp-row' },
+            el('button', { class: 'btn primary', type: 'button',
+              onclick: () => saveXlsx([
+                { name: 'الطلبة', rows: stuSheet(), widths: [26, 9, 12, 7, 7, 8, 10, 14, 14, 13, 12, 13] },
+                { name: 'الصفوف', rows: clsSheet(), widths: [10, 13, 11, 9, 9, 8, 10, 14, 14, 13] },
+                { name: 'اليوميّ', rows: dailySheet(), widths: [13, 9, 9, 11, 14] },
+              ], `تحليل-الحضور-${stamp}`) }, '⬇️ إكسل (٣ أوراق)'),
+            el('button', { class: 'btn', type: 'button', onclick: () => window.print() }, '🖨️ PDF / طباعة'),
+            el('button', { class: 'btn small ghost', type: 'button', onclick: load }, '↻ حدّث'))),
+
+        el('section', { class: 'card' },
+          el('h2', null, 'الخلاصة',
+            el('small', { class: 'rp-sub' }, arNum(`${from || 'من البداية'} → ${to || 'اليوم'}`))),
+          el('div', { class: 'rp-kpis' }, kpi.map(([t, v]) =>
+            el('div', { class: 'rp-kpi' }, el('b', null, v), el('small', null, t)))),
+          bell ? el('p', { class: 'hint' }, arNum(`المتأخر من وصل بعد ${hm(bell)} — يُضبط من صفحة التوزيع.`))
+            : el('p', { class: 'hint' }, 'اضبط وقت الجرس في صفحة التوزيع ليُحسب التأخر.')),
+
+        bk.length ? el('section', { class: 'card' },
+          el('h2', null, 'متى يصلون'),
+          el('div', { class: 'rp-bars' }, bk.map(([m, n]) =>
+            el('div', { class: 'rp-bar', title: arNum(`${hm(m)} — ${n}`) },
+              el('span', { class: 'rp-bv', style: `height:${Math.max(3, Math.round((n / bMax) * 118))}px` }),
+              el('small', null, arNum(hm(m)))))) ) : '',
+
+        el('section', { class: 'card' },
+          el('h2', null, 'ترتيب الصفوف', el('small', { class: 'rp-sub' }, 'الأبكر أولًا')),
+          el('div', { class: 'tbl-wrap' },
+            el('table', { class: 'dash-tbl rp-tbl' },
+              el('thead', null, el('tr', null, ['الصف', 'المبنى', 'طلبة', 'حضور', 'غياب', 'تأخّر', '٪', 'الدخول', 'الخروج', 'المدة'].map((h) => el('th', null, h)))),
+              el('tbody', null, cls.map((c, i2) => el('tr', null,
+                el('td', null, el('span', { class: 'rp-rank' }, arNum(i2 + 1)), ' ', arNum(c.c)),
+                el('td', null, c.bn), el('td', null, arNum(c.n)),
+                el('td', null, arNum(c.present)), el('td', null, arNum(c.absent)),
+                el('td', null, arNum(c.late)), el('td', null, arNum(c.pct + '٪')),
+                el('td', null, hm(c.avgIn)), el('td', null, hm(c.avgOut)), el('td', null, hm(c.avgSpan))))))),
+
+        el('section', { class: 'card' },
+          el('h2', null, 'ترتيب الطلبة',
+            el('small', { class: 'rp-sub' }, arNum(`${shown.length} طالبًا · اضغط أي عمود ليرتّب`))),
+          el('div', { class: 'tbl-wrap' },
+            el('table', { class: 'dash-tbl rp-tbl' },
+              el('thead', null, el('tr', null, el('th', null, '#'), ...COLS.map(th))),
+              el('tbody', null, shown.map((r, i2) => el('tr', { class: r.late ? 'rp-late' : '' },
+                el('td', { class: 'rp-rank' }, arNum(i2 + 1)),
+                ...COLS.map((c) => el('td', null, cellTxt(r, c)))))))))));
+    }
+
+    load();
+    subs.add(render); // تُعاد عند وصول بيانات المدرسة
+    cleanup = () => subs.delete(render);
+    app.append(topbar('التحليل والتقارير'), localBanner(), body);
+  }
+
   function viewLive() {
     document.body.className = 'page-manage';
     const body = el('main', { class: 'manage' });
@@ -2462,6 +2903,7 @@
     let err = '';
     let loaded = false;
     let open = lsGet('km-live-b') || '';
+    let opCls = lsGet('km-live-c') || '';
     const day = ymd();
 
     // سجل السنة: طالب واحد، طلب واحد
@@ -2510,14 +2952,6 @@
       render();
     }
 
-    const csv = (rows, name) => {
-      const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-      const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n')],
-        { type: 'text/csv;charset=utf-8' }));
-      const a = el('a', { href: url, download: name });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-    };
 
     function render() {
       if (!liveUnlocked()) {
@@ -2560,7 +2994,11 @@
         const head = el('button', {
           class: 'lv-head' + (isOpen ? ' on' : ''), type: 'button',
           'aria-expanded': String(isOpen),
-          onclick: () => { open = isOpen ? '' : b.id; lsSet('km-live-b', open); render(); },
+          onclick: () => {
+            open = isOpen ? '' : b.id; lsSet('km-live-b', open);
+            opCls = ''; lsSet('km-live-c', '');
+            render();
+          },
         },
           el('span', { class: 'lv-name' }, b.name, el('small', null, b.desc || '')),
           el('span', { class: 'lv-now' }, el('b', null, arNum(t.now)), el('small', null, 'الآن')),
@@ -2568,26 +3006,66 @@
             arNum(`دخلوا ${t.now + t.out}`), ' · ', arNum(`خرجوا ${t.out}`), ' · ', arNum(`لم يصلوا ${t.none}`)));
         if (!isOpen) return el('section', { class: 'card lv-card' }, head);
 
-        const sorted = [...rs].sort((a, b2) => (b2.i || 0) - (a.i || 0) || cmpText(a.n, b2.n));
-        return el('section', { class: 'card lv-card' }, head,
-          el('div', { class: 'tbl-wrap' },
-            el('table', { class: 'dash-tbl lv-tbl' },
-              el('thead', null, el('tr', null,
-                ['الطالب', 'الصف', 'دخل', 'خرج', 'الحالة'].map((h) => el('th', null, h)))),
-              el('tbody', null, sorted.map((r) => el('tr', { class: 'lv-' + r.k },
-                el('td', null, r.n),
-                el('td', null, arNum(r.c || '—')),
-                el('td', null, r.i ? timeFmt.format(r.i) : '—'),
-                el('td', null, r.o ? timeFmt.format(r.o) : '—'),
-                el('td', null, r.k === 'in' ? 'في المبنى' : r.k === 'out' ? 'خرج' : 'لم يصل')))))),
-          el('button', {
-            class: 'btn small', type: 'button',
-            onclick: () => csv([['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'الحالة'],
-              ...sorted.map((r) => [r.n, r.c, b.name,
-                r.i ? timeFmt.format(r.i) : '', r.o ? timeFmt.format(r.o) : '',
+        const sortRows = (xs) => [...xs].sort((a, b2) => (b2.i || 0) - (a.i || 0) || cmpText(a.n, b2.n));
+        // ٢٤ ساعة بأرقام لاتينية: إكسل يفرزها ويفلترها، وصيغة «٨:٤٧ ص» لا
+        const hm24 = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+        const dl = (xs, name) => el('button', {
+          class: 'btn small', type: 'button',
+          onclick: () => saveXlsx([{
+            name: String(name).slice(0, 28),
+            widths: [26, 9, 12, 9, 9, 12, 11],
+            rows: [['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'المدة (دقيقة)', 'الحالة'],
+              ...sortRows(xs).map((r) => [r.n, r.c || '', b.name,
+                r.i ? hm24(r.i) : '', r.o ? hm24(r.o) : '',
+                r.i && r.o ? Math.round((r.o - r.i) / 60000) : '',
                 r.k === 'in' ? 'في المبنى' : r.k === 'out' ? 'خرج' : 'لم يصل'])],
-            `حضور-${b.name}-${day}.csv`),
-          }, '⬇️ نزّل هذا المبنى (إكسل)'));
+          }], `حضور-${name}-${day}`),
+        }, arNum(`⬇️ نزّل ${name} (إكسل)`));
+        const table = (xs) => el('div', { class: 'tbl-wrap' },
+          el('table', { class: 'dash-tbl lv-tbl' },
+            el('thead', null, el('tr', null,
+              ['الطالب', 'الصف', 'دخل', 'خرج', 'الحالة'].map((h) => el('th', null, h)))),
+            el('tbody', null, sortRows(xs).map((r) => el('tr', { class: 'lv-' + r.k },
+              el('td', null, r.n),
+              el('td', null, arNum(r.c || '—')),
+              el('td', null, r.i ? timeFmt.format(r.i) : '—'),
+              el('td', null, r.o ? timeFmt.format(r.o) : '—'),
+              el('td', null, r.k === 'in' ? 'في المبنى' : r.k === 'out' ? 'خرج' : 'لم يصل'))))));
+
+        // طبقة الصفوف بين المبنى وطلبته: المبنى ستون اسمًا دفعة واحدة،
+        // والصف خمسة — ومن يتابع الحضور يتابعه صفًّا صفًّا لا مبنًى كاملًا.
+        const byCls = new Map();
+        for (const r of rs) {
+          const c = r.c || '—';
+          if (!byCls.has(c)) byCls.set(c, []);
+          byCls.get(c).push(r);
+        }
+        const clsKeys = [...byCls.keys()].sort(cmpClass);
+        const openCls = clsKeys.includes(opCls) ? opCls : '';
+        if (openCls) {
+          const xs = byCls.get(openCls);
+          const ct = tally(xs);
+          return el('section', { class: 'card lv-card' }, head,
+            el('button', {
+              class: 'lv-crumb', type: 'button',
+              onclick: () => { opCls = ''; lsSet('km-live-c', ''); render(); },
+            }, '‹ كل صفوف ', b.name),
+            el('h3', { class: 'lv-ch' }, arNum(openCls),
+              el('small', null, arNum(`${ct.now} الآن · ${ct.out} خرجوا · ${ct.none} لم يصلوا`))),
+            table(xs), dl(xs, openCls));
+        }
+        return el('section', { class: 'card lv-card' }, head,
+          el('div', { class: 'lv-cls' }, clsKeys.map((c) => {
+            const ct = tally(byCls.get(c));
+            return el('button', {
+              class: 'lv-cb', type: 'button',
+              onclick: () => { opCls = c; lsSet('km-live-c', c); render(); },
+            },
+              el('span', { class: 'lv-cn' }, arNum(c)),
+              el('span', { class: 'lv-cnow' }, el('b', null, arNum(ct.now)), el('small', null, 'الآن')),
+              el('span', { class: 'lv-cr' }, arNum(`${ct.out} خرجوا · ${ct.none} لم يصلوا`)));
+          })),
+          dl(rs, b.name));
       };
 
       // ---- سجل طالب للسنة ----
@@ -2650,11 +3128,18 @@
               })))),
           el('button', {
             class: 'btn small', type: 'button',
-            onclick: () => csv([['اليوم', 'دخل', 'خرج', 'متأخر'],
-              ...days.slice().reverse().map((d) => { const v = yr[d] || {};
-                return [`${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`,
-                  v.i ? timeFmt.format(v.i) : '', v.o ? timeFmt.format(v.o) : '', isLate(v.i) ? 'نعم' : ''];
-              })], `سجل-${yrName}-${day}.csv`),
+            onclick: () => {
+              const h24 = (t) => { const d2 = new Date(t); return `${String(d2.getHours()).padStart(2, '0')}:${String(d2.getMinutes()).padStart(2, '0')}`; };
+              saveXlsx([{
+                name: 'السجل', widths: [13, 9, 9, 14, 9],
+                rows: [['اليوم', 'دخل', 'خرج', 'المدة (دقيقة)', 'متأخر'],
+                  ...days.slice().reverse().map((d) => { const v = yr[d] || {};
+                    return [`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`,
+                      v.i ? h24(v.i) : '', v.o ? h24(v.o) : '',
+                      v.i && v.o ? Math.round((v.o - v.i) / 60000) : '', isLate(v.i) ? 'نعم' : 'لا'];
+                  })],
+              }], `سجل-${yrName}-${day}`);
+            },
           }, '⬇️ نزّل سنة هذا الطالب (إكسل)'));
       }
 
@@ -2669,17 +3154,28 @@
           el('p', { class: 'hint' }, 'الأوقات من ساعة الخادم لا من ساعة الجهاز. اضغط أي مبنى لتفاصيله.')),
         // الفرد ضروري: replaceChildren تقبل العقد لا المصفوفات، فتطبع المصفوفة نصًّا
         ...blds.map(card),
+        el('section', { class: 'card' },
+          el('h2', null, 'التحليل والتقارير'),
+          el('p', { class: 'hint' }, 'ترتيب من يداوم أبكر، ومتوسط الدخول والخروج لكل طالب وصف، '
+            + 'بفلاتر مركّبة وتصدير إكسل و PDF.'),
+          el('a', { class: 'btn primary', href: link('rep') }, 'افتح التحليل →')),
         yearCard(list),
         el('p', { class: 'hint' },
           el('button', { class: 'btn small ghost', type: 'button', onclick: load }, '↻ حدّث'),
           ' ',
           el('button', {
             class: 'btn small ghost', type: 'button',
-            onclick: () => csv([['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'الحالة'],
-              ...list.map((s) => { const st = stOf(s.id); return [s.n, s.c, bldName(s.b),
-                st.i ? timeFmt.format(st.i) : '', st.o ? timeFmt.format(st.o) : '',
-                st.k === 'in' ? 'في المبنى' : st.k === 'out' ? 'خرج' : 'لم يصل']; })],
-            `حضور-المدرسة-${day}.csv`),
+            onclick: () => {
+              const h24 = (t) => { const d2 = new Date(t); return `${String(d2.getHours()).padStart(2, '0')}:${String(d2.getMinutes()).padStart(2, '0')}`; };
+              saveXlsx([{
+                name: 'حضور اليوم', widths: [26, 9, 12, 9, 9, 14, 11],
+                rows: [['الطالب', 'الصف', 'المبنى', 'دخل', 'خرج', 'المدة (دقيقة)', 'الحالة'],
+                  ...list.map((s2) => { const st = stOf(s2.id); return [s2.n, s2.c || '', bldName(s2.b),
+                    st.i ? h24(st.i) : '', st.o ? h24(st.o) : '',
+                    st.i && st.o ? Math.round((st.o - st.i) / 60000) : '',
+                    st.k === 'in' ? 'في المبنى' : st.k === 'out' ? 'خرج' : 'لم يصل']; })],
+              }], `حضور-المدرسة-${day}`);
+            },
           }, '⬇️ نزّل المدرسة كلها')));
     }
 
@@ -2802,8 +3298,11 @@
           chips(late, '✓ كل الصفوف سجّلت الحضور'),
           abs.length ? el('button', {
             class: 'btn', type: 'button',
-            onclick: () => csv([['الاسم', 'الصف', 'المبنى', 'غيابه هذا الشهر'],
-              ...abs.map((id) => [sName(id), sCls(id), sBld(id), mAbs.get(id) || 1])]),
+            onclick: () => saveXlsx([{
+              name: 'غياب اليوم', widths: [26, 9, 12, 18],
+              rows: [['الاسم', 'الصف', 'المبنى', 'غيابه هذا الشهر'],
+                ...abs.map((id) => [sName(id), sCls(id), sBld(id), mAbs.get(id) || 1])],
+            }], `غياب-${ymd()}`),
           }, '⬇️ نزّل غياب اليوم (إكسل)') : ''),
 
         el('section', { class: 'card' },
