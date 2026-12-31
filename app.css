@@ -1094,3 +1094,13 @@ body.page-screen > #app { flex: 1 1 auto; min-height: 0; display: flex; flex-dir
   .rp-bars { height: 110px; }
   @page { size: A4 landscape; margin: 10mm; }
 }
+
+/* رموز حضور المباني في صفحة التوزيع */
+.pw-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px auto auto;
+  gap: 8px; align-items: center; margin-bottom: 8px;
+}
+.pw-b { display: grid; min-width: 0; font-weight: 700; color: var(--navy); }
+.pw-b small { font-weight: 500; color: var(--muted); font-size: .76rem; }
+.pw-row input { font-family: ui-monospace, monospace; letter-spacing: .04em; }
+@media (max-width: 560px) { .pw-row { grid-template-columns: 1fr auto auto; } .pw-b { grid-column: 1 / -1; } }

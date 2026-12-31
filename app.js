@@ -824,6 +824,32 @@
   const gradeWord = (w) => NUMW[w] ?? NUMW[w.replace(/^ال/, '')] ?? w;
 
   // يرجع { title, sub, ids:Set, b? } أو null
+  // ---------- رمز دخول الحضور لكل مبنى ----------
+  // SIA + رقم الشارع + رقم المبنى برقمين: SIA30325 لمبنى ٢٥ في شارع ٣٠٣.
+  // يُشتقّ من العنوان ليبقى محفوظًا بلا ورقة، ولهذا لا يُعرض العنوان في
+  // الرئيسية بعد اليوم. ومن أراد غيره كتبه في صفحة التوزيع (حقل pw).
+  const pwNorm = (s) => arDigits(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function bldPw(b) {
+    if (!b) return '';
+    if (b.pw) return pwNorm(b.pw);
+    const st = (arDigits(b.addr || '').match(/شارع\s*(\d{1,4})/) || [])[1];
+    const code = arDigits(b.code || '').replace(/\D/g, '');
+    if (!st || !code) return '';
+    return `SIA${st}${code.padStart(2, '0')}`;
+  }
+  const bldByPw = (raw) => {
+    const v = pwNorm(raw);
+    if (v.length < 6) return null;
+    return buildings().find((b) => bldPw(b) && bldPw(b) === v) || null;
+  };
+  // الأجهزة المأذونة تُذكر على الجهاز نفسه، فلا يُكتب الرمز كل صباح
+  const attList = () => String(lsGet('km-att') || '').split(',').filter(Boolean);
+  const attOk = (bid) => isAdmin() || attList().includes(bid);
+  const attAdd = (bid) => {
+    const xs = attList();
+    if (!xs.includes(bid)) { xs.push(bid); lsSet('km-att', xs.join(',')); }
+  };
+
   function resolveCode(raw) {
     const words = String(raw || '').trim().split(/\s+/).map((w) => String(gradeWord(norm(w))));
     const c = words.join('').replace(/[-_.]/g, '');
@@ -1100,6 +1126,16 @@
         location.hash = link('manage');
         return;
       }
+      // رمز الحضور يفتح حضور مبناه وحده، ويُحفظ على هذا الجهاز
+      const pwB = ready ? bldByPw(v) : null;
+      if (pwB) {
+        attAdd(pwB.id);
+        setMode(MODE_IN);
+        input.value = '';
+        err.textContent = '';
+        location.hash = link('call', { code: pwB.code || pwB.name, m: MODE_IN });
+        return;
+      }
       const scope = ready ? resolveCode(v) : true;
       if (!scope) { err.textContent = 'لم نجد مبنًى أو صفًّا بهذا الرمز'; input.select(); return; }
       // رقم يصلح للمبنى وللمرحلة معًا: نسأل بدل أن نفتح الخطأ بصمت
@@ -1361,11 +1397,14 @@
               el('small', null, b.desc || ''),
               el('span', { class: 'code-tag' }, 'الرمز: ', el('b', null, b.code || '—'))),
             el('div', { class: 'b-actions' },
-              el('a', { class: 'btn small primary', href: link('call', { code: b.code || b.name, m: mode }) },
-                inMode ? '✅ الحضور' : '📣 النداء'),
-              el('a', { class: 'btn small', href: link('screen', { code: b.code || b.name }) }, '🖥️ الشاشة')),
-            safeUrl(b.map) ? el('a', { class: 'map-link', href: safeUrl(b.map), target: '_blank', rel: 'noopener' }, '📍 ', b.addr || 'الموقع') : null))),
-        el('a', { class: 'tile tile-call', href: link('call', { m: mode }) },
+              // الحضور لمن معه رمز مبناه وحده. والعنوان لا يُعرض لأنه الرمز نفسه.
+              // مبنًى بلا رمز لا يُقفل: وإلا صار بابًا بلا مفتاح
+              !inMode || !bldPw(b) || attOk(b.id)
+                ? el('a', { class: 'btn small primary', href: link('call', { code: b.code || b.name, m: mode }) },
+                  inMode ? '✅ الحضور' : '📣 النداء')
+                : null,
+              el('a', { class: 'btn small', href: link('screen', { code: b.code || b.name }) }, '🖥️ الشاشة'))))),
+        inMode && !isAdmin() ? null : el('a', { class: 'tile tile-call', href: link('call', { m: mode }) },
           el('span', { class: 'tile-icon', 'aria-hidden': 'true' }, inMode ? '✅' : '📣'),
           el('span', null,
             el('strong', null, inMode ? 'الحضور — البوابة' : 'النداء — المواقف'),
@@ -1815,6 +1854,48 @@
 
     lsSet('km-call-code', code);
     const inMode = modeOf() === MODE_IN;
+
+    // الحضور بإذن: من فتح الرابط مباشرة بلا رمز مبناه يُسأل عنه هنا.
+    // (حاجز أمانة لا حصن: الصفحة تُقرأ من المتصفح، فالرمز يمنع
+    //  اللمسة العابرة لا من يصرّ على الدخول.)
+    if (inMode) {
+      // لا يُحكم بالإذن على قائمة لم تصل بعد: قبل وصول المباني يكون
+      // buildings() فارغًا، فيمرّ الحارس ويُفتح الحضور بلا رمز.
+      if (REMOTE && !ready) {
+        const wait = el('main', { class: 'home' });
+        app.append(topbar('الحضور', true), localBanner(), wait);
+        wait.append(el('p', { class: 'hint' }, 'جاري التحميل…'));
+        const again = () => { if (ready) { subs.delete(again); route(); } };
+        subs.add(again);
+        cleanup = () => subs.delete(again);
+        return;
+      }
+      const bNow = buildings().find((b) => String(b.code || b.name) === String(code));
+      if (bNow && bldPw(bNow) && !attOk(bNow.id)) {
+        const inp = el('input', {
+          class: 'code-input', placeholder: 'رمز الحضور', autocomplete: 'off',
+          enterkeyhint: 'go', 'aria-label': 'رمز الحضور',
+        });
+        const er = el('p', { class: 'code-err', role: 'alert' });
+        const body = el('main', { class: 'home' });
+        app.append(topbar(`الحضور — ${bNow.name}`, true), localBanner(), body);
+        body.append(el('form', {
+          class: 'card setup', onsubmit: (e) => {
+            e.preventDefault();
+            if (pwNorm(inp.value) !== bldPw(bNow)) { er.textContent = 'رمز غير صحيح'; inp.select(); return; }
+            attAdd(bNow.id);
+            route();
+          },
+        },
+          el('h2', null, 'رمز الحضور'),
+          el('p', null, `تسجيل الحضور في ${bNow.name} يحتاج رمزه. اكتبه مرة واحدة ويتذكّره هذا الجهاز.`),
+          el('div', { class: 'code-row' }, inp, el('button', { class: 'btn primary', type: 'submit' }, 'دخول')),
+          er,
+          el('a', { class: 'btn ghost', href: link('screen', { code }) }, '🖥️ افتح الشاشة بدل ذلك')));
+        inp.focus();
+        return;
+      }
+    }
     let showAll = false;
     let q = '';
     // 'all' أو حالة واحدة: called ينتظر، out خرج، none لم يُنادَ بعد
@@ -4273,6 +4354,49 @@ ${openLink}
             }, `حوّل ${total} رمز`)));
     }
 
+    // رموز الحضور: رمز لكل مبنى يُعطى لمن يسجّل حضوره
+    function attPwCard() {
+      const rows = buildings().map((b) => {
+        const auto = (() => {
+          const st = (arDigits(b.addr || '').match(/شارع\s*(\d{1,4})/) || [])[1];
+          const code = arDigits(b.code || '').replace(/\D/g, '');
+          return st && code ? `SIA${st}${code.padStart(2, '0')}` : '';
+        })();
+        const inp = el('input', {
+          class: 'cls-in', value: b.pw || auto, placeholder: auto || 'بلا رمز',
+          'aria-label': `رمز ${b.name}`, spellcheck: 'false',
+        });
+        const save = () => {
+          const v = pwNorm(inp.value);
+          if (v && v.length < 6) { toast('الرمز ٦ خانات فأكثر', 'err'); return; }
+          if (v === auto) { write('PATCH', `buildings/${b.id}`, { pw: null }); toast('رجع للرمز التلقائي', 'ok'); return; }
+          write('PATCH', `buildings/${b.id}`, { pw: v || null });
+          toast(v ? 'انحفظ الرمز' : 'انشال الرمز', 'ok');
+        };
+        return el('div', { class: 'pw-row' },
+          el('span', { class: 'pw-b' }, b.name, el('small', null, arNum(b.addr || '—'))),
+          inp,
+          el('button', { class: 'btn small', type: 'button', onclick: save }, 'احفظ'),
+          el('button', {
+            class: 'btn small ghost', type: 'button',
+            onclick: () => {
+              const v = pwNorm(inp.value);
+              if (!v) return;
+              if (navigator.clipboard) navigator.clipboard.writeText(v).then(() => toast('انتسخ', 'ok'), () => {});
+            },
+          }, '📋'));
+      });
+      return el('section', { class: 'card' },
+        el('h2', null, 'رموز الحضور'),
+        el('p', { class: 'hint' }, 'من يسجّل الحضور في مبنًى يكتب رمزه في خانة الدخول بالصفحة الرئيسية، '
+          + 'فيفتح له حضور مبناه وحده ويتذكّره جهازه. والباقي لا يرى إلا الشاشة.'),
+        el('p', { class: 'hint' }, 'الرمز التلقائي = SIA + رقم الشارع + رقم المبنى برقمين. '
+          + 'ولهذا لم يعد العنوان يظهر في الصفحة الرئيسية.'),
+        ...rows,
+        el('p', { class: 'hint warn-t' }, '⚠️ حاجز أمانة لا حصن: الصفحة تُقرأ من المتصفح، '
+          + 'فالرمز يمنع اللمسة العابرة لا من يصرّ على الدخول.'));
+    }
+
     function pinCard() {
       const cur = adminPin();
       const inp = el('input', {
@@ -4708,6 +4832,7 @@ ${openLink}
           subOf(civilCard(), 'civil')),
         withSubs(settingsCard(),
           subOf(pinCard(), 'pin'),
+          subOf(attPwCard(), 'attpw'),
           subOf(toolsCard(), 'tools')));
       window.scrollTo(0, y);
     }
