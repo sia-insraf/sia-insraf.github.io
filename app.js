@@ -525,9 +525,14 @@
     // رمز مجهول أو قديم أو طلب بائت: نمسحه ولا ننادي
     if (!id || !inWindow(v.t) || now() - v.t > REQ_MAX_AGE) { dropReq(k, tok); return; }
     if (stateOf(id).st === 'none') {
-      const call = { t: SV, r: 1, w: tok };
+      const call = { t: SV, r: 1 };
       if (typeof v.d === 'number') call.d = v.d;
-      write('PUT', `calls/${id}`, call);
+      // النداء أولًا بالحقول التي تعرفها القواعد القديمة، ثم رمز ولي الأمر وحده.
+      // لو كانت قواعد Firebase أقدم من هذه النسخة رفضت الحقل الجديد — ولو كان
+      // داخل نفس الكتابة لرفضت النداء كله، فيتوقف طلب ولي الأمر بلا سبب ظاهر.
+      write('PUT', `calls/${id}`, call).then((good) => {
+        if (good) write('PATCH', `calls/${id}`, { w: tok });
+      });
       // ولي الأمر ضغط ثم ما سمع شيئًا. الآن يعرف أن طلبه وصل وأن ولده يُجهَّز
       tripState(k, tok, 1);
     }
