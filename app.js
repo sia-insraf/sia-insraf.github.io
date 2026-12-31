@@ -3022,6 +3022,30 @@ ${parentLink(s.p, s.n)}
       toast(`تم توليد ${plural(list.length, 'رابط واحد', 'رابطين', 'روابط', 'رابطًا')}`, 'ok');
     }
 
+    // بعد نشر قواعد Firebase يبقى ما رُفض قبلها غير مكتوب: الرموز موجودة على
+    // الطلبة لكنها ليست في الفهرس العام، والإعدادات ما نُشرت لأن نشرها لا يحدث
+    // إلا عند تغيير إعداد. هذا يكتب الاثنين بما هو موجود أصلًا — بلا توليد
+    // رموز جديدة، فالروابط الموزّعة تبقى صالحة.
+    async function repairChain() {
+      const toks = {};
+      for (const st of students()) if (st.p) toks[st.p] = true;
+      const n = Object.keys(toks).length;
+      checkOut.replaceChildren(el('div', { class: 'pcheck-row' }, 'جاري الإصلاح…'));
+      const bad = [];
+      if (n) {
+        try {
+          const r = await fetch(`${DB}/p.json`, { method: 'PATCH', body: JSON.stringify(toks) });
+          if (!r.ok) bad.push(arNum(`تسجيل الرموز: ${r.status}`));
+        } catch (e) { bad.push(`تسجيل الرموز: ${(e && e.message) || 'شبكة'}`); }
+      }
+      // ملح البصمة شرطٌ لدخول ولي الأمر بالرقم المدني. يُولَّد مرة واحدة فقط:
+      // تغييره بعد تحميل الأرقام يُبطل كل بصمة محفوظة
+      if (!((root.settings || {}).salt)) await write('PATCH', 'settings', { salt: newKey().slice(0, 16) });
+      await publishPub();
+      toast(bad.length ? bad.join(' · ') : arNum(`سُجّل ${n} رمزًا، ونُشرت الإعدادات`), bad.length ? 'err' : 'ok');
+      await runCheck();
+    }
+
     // ---------- فحص سلسلة طلبات أولياء الأمور ----------
     // ثلاث خطوات على مسارات خارج عقدة المدرسة، وكل خطوة تعرض رد الخادم كما جاء.
     // الطلب التجريبي يُكتب بوقت قديم عشان يُهمل ولا ينادي طالبًا فعليًا.
@@ -3105,7 +3129,9 @@ ${parentLink(s.p, s.n)}
         rows.push(line('السلسلة كاملة تشتغل', true));
       } else {
         rows.push(el('div', { class: 'pcheck-row bad' },
-          'إذا كان الرد «Permission denied» فالقواعد في Firebase قديمة: الصق firebase-rules.json من جديد وانشرها.'));
+          'إن كان الرد «Permission denied» والفهرس فاضيًا، فالقواعد نُشرت بعد توليد الروابط: '
+          + 'اضغط «أصلح الناقص» ليُسجَّل ما هو موجود. وإن بقي الرفض فالقواعد نفسها قديمة — '
+          + 'الصق firebase-rules.json من جديد وانشرها.'));
       }
       show();
     }
@@ -3212,6 +3238,10 @@ ${openLink}
           el('span', { class: 'muted' }, '(خارجها يُرفض الطلب)')),
         el('div', { class: 'inline wrap' },
           el('button', { class: 'btn', type: 'button', onclick: runCheck }, '🩺 افحص السلسلة'),
+          el('button', {
+            class: 'btn', type: 'button', onclick: repairChain,
+            title: 'يسجّل الرموز الموجودة في الفهرس وينشر الإعدادات — بلا توليد روابط جديدة',
+          }, '🔧 أصلح الناقص'),
           el('button', { class: 'btn primary', type: 'button', onclick: () => makeToks(false) },
             arNum(`أنشئ روابط الجدد (${students().length - withTok.length})`)),
           withTok.length ? el('button', {
