@@ -5,6 +5,10 @@
   const app = document.getElementById('app');
 
   // ---------- أدوات صغيرة ----------
+  // append الأصلية تطبع «null» نصًّا في الصفحة، بخلاف el() التي تتجاهله.
+  // فكل إضافة فيها شرط تمرّ من هنا.
+  const add = (p, ...ks) => { p.append(...ks.flat(Infinity).filter((k) => k != null && k !== false)); return p; };
+
   function el(tag, props, ...kids) {
     const e = document.createElement(tag);
     if (props) {
@@ -1388,7 +1392,7 @@
         modeBtn(MODE_OUT, 'الانصراف', 'نداء الطلبة للخروج')));
 
       const inMode = mode === MODE_IN;
-      body.append(
+      add(body,
         form,
         el('div', { class: 'screens' },
           buildings().map((b) => el('div', { class: 'screen-link' },
